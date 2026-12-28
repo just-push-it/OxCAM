@@ -155,6 +155,8 @@ G1 Z5 F1000
 - The moves into the feature are plain `G1` moves at the positioning feed: MASSO has no protected
   move that stops when the probe touches.
 - G38.7 probes until it touches or reaches a soft limit, then stops at the centre.
+- The post writes no code to switch the probe on, and warns about it. If yours needs one, write it
+  in [`probeOn`](fanuc-base.md#probing) in your own copy of the post.
 - Give the probe its own tool number so Auto Tool Zero does not try to measure it
   ([Auto Tool Zero](https://docs.masso.com.au/wiring-and-setup/automatic-tool-length-calibration)).
 

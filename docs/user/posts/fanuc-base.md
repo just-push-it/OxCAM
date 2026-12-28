@@ -151,7 +151,7 @@ instruction ([NC program](nc-program.md#probing)). `FanucMill.probe` writes it t
 
 | Hook | Called | Writes by default |
 |---|---|---|
-| `probeOn(cycle)` | before the first cycle after a tool change | nothing |
+| `probeOn(cycle)` | before the first cycle after a tool change | nothing, and one warning per program |
 | `probeBegin(cycle)` | each cycle | `(PROBE BORE: SET G55 XY)`, `(PROBE BOSS: CHECK WITHIN 0.05)` |
 | `probePosition(move, cycle)` | each protected positioning move | `G31 X Y Z F<fast_feed>` |
 | `probeMeasure(move, cycle)` | each measuring move | `G31 X Y Z F<measure_feed>` to `move.x/y/z`, past the surface by the overtravel |
@@ -165,6 +165,13 @@ Otherwise the program would probe and then cut on the old offset. The error name
 A feature check changes nothing the program uses. The generic output moves the probe and touches,
 and says in the program and as a warning that the check is not made. After a cycle every axis,
 the motion code and the feed are written again, because a skip move or a macro may stop anywhere.
+
+The code that switches the probe on depends on the machine and the probe, so no post that comes
+with OxCAM writes one. Posting a program that probes then warns that it has no code to switch the
+probe on. Write yours in `probeOn` and the warning goes away. If your probe needs no code, write a
+comment there (`out.comment("PROBE ALWAYS ON")`): anything `probeOn` writes counts.
+A post that replaces `probe` itself calls `this.startProbing(cycle)` before its first probing move
+to get `probeOn` and the warning.
 
 A post for a machine with a probe overrides the hooks to call the probe's macro programs. Their
 program numbers and argument letters are in the probe maker's manual. OxCAM ships none, and the

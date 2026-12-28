@@ -630,6 +630,10 @@ TEST_CASE("MASSO mill: a bore's centre sets a work offset with G38.7",
     // Out of the bore straight up after G10, to the cycle's retract height (5).
     CHECK_THAT(text, ContainsSubstring("\nG38.7 F100\nG10 L2.1 P2 X0 Y0\nG1 Z5 F1000\n"));
     CHECK(text.find("G31") == std::string::npos);
+    // Nothing switches the probe on.
+    std::vector<std::string> warnings;
+    postJobs({job}, builtinPost("masso-g3-mill"), "Masso test", 1000, &warnings);
+    CHECK(warnings.size() == 1);
 
     // Extended offsets: L20.1.
     job.path = [&] {

@@ -600,6 +600,7 @@ export default class MassoMill extends FanucMill {
     this.leaveInverseTime();
     this.selectPlane();
     this.flushPending();
+    this.startProbing(i);
     this.note(`PROBE ${i.feature.toUpperCase()} CENTRE: SET ${this.workOffsetCode(i.work_offset)} ` +
               i.axes);
     // Into the feature at the positioning feed (MASSO has no protected move), then G38.7, which
