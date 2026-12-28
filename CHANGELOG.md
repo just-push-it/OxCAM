@@ -103,6 +103,9 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### Turning
 
+- **Fixed: roughing's last pass on a lathe often stopped right after it started** (#622), depending on the
+  diameter. The profile pass then took a full depth of cut along the whole length, or, with **Profile pass**
+  off, the layer stayed on the part. It now runs its full length, outside, in bores and across Z
 - **Turning operations have a Heights tab** (#449). Set the diameter the tool rapids to
   (**Clearance**) and where it starts feeding (**Feed**), measured from the stock, the part, the stock
   earlier operations left, or as a value. **Outer limit** and **Inner limit** set the largest and

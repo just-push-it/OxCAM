@@ -1602,6 +1602,10 @@ toolpath::Toolpath turnFace(const TurnGeometry& g, const TurnFaceParams& p, cons
     return tp;
 }
 
+/// How far off the allowance a roughing pass is taken to run [mm], so that the last one, exactly
+/// along it, is not stopped by it: well over the 5e-7 the outlines are exact to (#622).
+constexpr double kOffAllowance = 1e-5;
+
 toolpath::Toolpath turnRough(const TurnGeometry& g, const TurnRoughParams& p, const Context& ctx) {
     if (p.awayFromChuck) {
         TurnRoughParams q = p;
@@ -1802,7 +1806,7 @@ toolpath::Toolpath turnRough(const TurnGeometry& g, const TurnRoughParams& p, co
         const LoopSet left = loopsOf(leftOf(g));
         for (const double z : depthLevels(mb.max.x(), mb.min.x(), p.depthOfCut)) {
             ctx.cancel.throwIfCancelled();
-            const double centre = z + rn + 1e-7;
+            const double centre = z + rn + kOffAllowance;
             for (const auto& [lo, hi] : scanLine(keepLoops, 0, centre)) {
                 stopRadius = od ? std::max(stopRadius, hi - rn) : std::min(stopRadius, lo + rn);
             }
@@ -1854,7 +1858,7 @@ toolpath::Toolpath turnRough(const TurnGeometry& g, const TurnRoughParams& p, co
     for (const double x : levels) {
         ctx.cancel.throwIfCancelled();
         // Just off the allowance boundary, so a final pass exactly on it is not blocked.
-        const double centre = x + dir * (rn + 1e-7);
+        const double centre = x + dir * (rn + kOffAllowance);
         double zEnd = zBack;
         for (const auto& [lo, hi] : scanLine(keepLoops, 1, centre)) {
             if (hi - rn > zEnd) {

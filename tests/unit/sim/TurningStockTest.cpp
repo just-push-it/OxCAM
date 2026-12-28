@@ -455,6 +455,50 @@ TEST_CASE("roughing past the back end makes the same passes longer (#531)",
     }
 }
 
+TEST_CASE("roughing's last pass runs its full length at any diameter (#622)",
+          "[sim][lathe][turning]") {
+    using namespace strategies;
+    const bool inside = GENERATE(false, true);
+    const bool across = GENERATE(false, true);
+    const double nose = GENERATE(0.4, 0.8);
+    const double leave = GENERATE(0.0, 0.4); // on the diameter
+    const double way = inside ? -1.0 : 1.0;
+    Bench b{plainInsert(nose)};
+    // A diameter of 20 to 30 to a shoulder at Z-20, 5 mm high, in stock as big as the shoulder.
+    std::string shortOnes;
+    for (double r = 10.0; r < 15.0; r += 0.0137) {
+        const double shoulder = r + way * 5.0;
+        const Regions part = inside
+                                 ? geom2d::unite(rect(-20, 0, r, 30), rect(-40, -20, shoulder, 30))
+                                 : geom2d::unite(rect(-20, 0, 0, r), rect(-40, -20, 0, shoulder));
+        const Regions stock = inside ? rect(-40, 0, shoulder, 30) : rect(-40, 0, 0, shoulder);
+        TurnRoughParams p;
+        p.side = inside ? tooling::TurningSide::Inside : tooling::TurningSide::Outside;
+        p.stockToLeaveX = leave;
+        p.stockToLeaveZ = 0.5 * leave;
+        p.depthOfCut = 1.5;
+        p.across = across;
+        p.profilePass = false;
+        // Every pass ends at the shoulder; across Z, on the diameter.
+        const double end = across ? r + way * 0.5 * leave : -20.0 + 0.5 * leave;
+        int passes = 0;
+        for (const toolpath::Move& m : turnRough({part, stock}, p, b.context()).moves) {
+            if (m.feedClass != toolpath::FeedClass::Cut) {
+                continue;
+            }
+            ++passes;
+            const double at = across ? m.end.x() : m.end.z();
+            if (std::abs(at - end) > 0.02) {
+                shortOnes += " r" + std::to_string(r) + ":" + std::to_string(at);
+            }
+        }
+        CHECK(passes >= 3);
+    }
+    INFO((inside ? "bore" : "outside")
+         << (across ? ", across" : ", along") << ", nose " << nose << ", leave " << leave);
+    CHECK(shortOnes == "");
+}
+
 TEST_CASE("stock to leave moves the whole profile by its diameter and Z values (#605)",
           "[sim][lathe][turning]") {
     using namespace strategies;
