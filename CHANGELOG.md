@@ -141,6 +141,11 @@ the GitHub release takes its notes from it, so every release needs its section b
 - **Fixed: face grooving cut the point off a ring in the groove's floor** (#623). Each plunge now stops
   at the highest point under the insert, so the ring keeps its full height. More stock stays beside it,
   where the square insert doesn't reach
+- **Fixed: a turning finish set to In control cut into a taper or chamfer behind a tiny straight bit** (#625).
+  With 0.005 to 0.02 mm of straight diameter at the front edge, the nose was pushed into the taper behind
+  it: 0.02 mm per side at 20° with a 0.4 mm nose, more with steeper ones and bigger noses. The pass now
+  starts with the nose against the edge and the taper at once. Tapers and chamfers that start at the
+  edge cut as before
 
 ### Stock
 
