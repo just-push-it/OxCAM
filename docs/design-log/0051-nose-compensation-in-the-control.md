@@ -116,6 +116,18 @@ nose is against both sides of it there, `rn / cos t` in front of the point, for 
   not say which way the wall goes.
 - *A flat at least `rn tan(t/2)` in radius* has room for the nose: nothing changes.
 
+**A first stretch too short for the nose (#625).** Some models have 0.005 to 0.02 mm of straight diameter
+between the front edge and a taper, a chamfer or a round. The nose does not fit the corner behind it. Its
+path does not touch the short stretch, so no round was found to join there, and the control pushed the nose
+into the taper: 0.02 mm at 20° with a 0.4 mm nose, up to 1.9 mm at 75° with a 1.2 mm one.
+
+- *When:* a first stretch no longer than the nose radius, and an inside corner within two radii of the edge
+  that takes more off its moves than they have. Every other program is kept point for point.
+- *What:* `withinReach` puts the nose (5% larger, as above) against the front edge and the first point or
+  stretch behind it where it clears the whole profile. The program goes round the nose from the edge to
+  where it touches, in moves of at most 0.15 radians, and follows the profile from there.
+- A little stays in front of the taper where the nose does not reach, as in the computer.
+
 **A lead-out the nose does not fit in front of (#586).** With the compensation on along it, a lead-out
 shorter than the nose radius (a 1 mm one with a 1.6 mm nose) ends with the nose 0.6 mm in the part, and a
 last move shorter than the nose (a limit just below a step) runs it into the step. The length is the

@@ -356,7 +356,9 @@ HeightsArea heightsArea(const Document& doc, const Setup& setup, const Operation
 // 96: a face groove keeps the tip of a ring in its floor (#623, DL-0048)
 // 97: the turned outline of a bore with a cross hole is the bore's, without steps at the hole
 // (#626, DL-0128)
-inline constexpr int kToolpathRevision = 97;
+// 98: a turning finish In control starts against the front edge and the taper, chamfer or round
+// behind it where the straight stretch between them is too short for the nose (#625, DL-0051)
+inline constexpr int kToolpathRevision = 98;
 
 /// The containment (strategies::kBoundaryToolKey) of an operation that machined outside its
 /// machining boundary, which is no longer offered (#373): none chosen yet. Generation refuses it.

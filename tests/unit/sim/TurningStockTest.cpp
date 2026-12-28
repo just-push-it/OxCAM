@@ -1462,3 +1462,104 @@ TEST_CASE("a face groove keeps the top of a ring in its floor (#623)", "[sim][la
         CHECK(highest(left, middle + 1e-4) == Approx(-2.0 + along).margin(5e-3));
     }
 }
+
+TEST_CASE("in control a tiny straight bit in front of a taper is not cut into (#625)",
+          "[sim][lathe][turning][noseComp]") {
+    using namespace strategies;
+    // The straight bit at the front, or none, and the taper or chamfer behind it (0: a 1 mm round).
+    // Up to about the nose the corner is out of its reach, beyond that it isn't.
+    const double bit = GENERATE(0.0, 0.005, 0.01, 0.015, 0.02, 0.05, 0.2, 0.4, 1.3);
+    const double slope = GENERATE(0.0, 10.0, 20.0, 45.0, 75.0);
+    const double nose = GENERATE(0.4, 1.2);
+    const bool outside = GENERATE(true, false);
+    const bool away = GENERATE(false, true);
+    const double way = outside ? 1.0 : -1.0;
+    const double length = 20.0;
+    const bool round = slope == 0.0;
+    const double run = round ? 1.0 : std::min(4.0, 2.0 / std::tan(degToRad(slope)));
+    const double height = round ? 1.0 : run * std::tan(degToRad(slope));
+    const auto at = [&](double z, double smaller) { // z from the end the pass starts at
+        return Vec2(away ? -length - z : z, 20.0 - way * smaller);
+    };
+    const double off = outside ? 0.0 : 40.0;
+    std::vector<Vec2> points{{at(-length, 0).x(), off}, {at(0, 0).x(), off}, at(0, height)};
+    if (bit > 0.0) {
+        points.push_back(at(-bit, height));
+    }
+    for (int k = 1; round && k < 60; ++k) {
+        const double a = degToRad(90.0 * k / 60.0);
+        points.push_back(at(-bit - 1.0 + std::cos(a), 1.0 - std::sin(a)));
+    }
+    points.push_back(at(-bit - run, 0));
+    points.push_back(at(-length, 0));
+    if (outside == away) {
+        std::reverse(points.begin(), points.end());
+    }
+    const Regions part{{Polyline::fromPoints(points, true), {}}};
+    // Roughed and faced: 0.5 mm is left on.
+    const Regions bar =
+        geom2d::intersect(geom2d::offset(part, 0.5, {1e-3}), rect(-length, 0, 0, 40), {1e-3});
+    Bench b{isoTool(outside ? "SVJBR2525M16" : "A20S-SVUBR11", nose)};
+    if (away) {
+        b.tool.insert.hand = "L";
+    }
+    // How far out of the material the surface is, from the front back.
+    const auto surface = [&](const Regions& regions) {
+        std::vector<std::vector<Vec2>> lines;
+        for (const auto& region : regions) {
+            lines.push_back(region.outer.discretize(5e-4));
+        }
+        std::vector<double> out;
+        for (double z = -0.0047; z > -run - 1.5; z -= 0.0107) {
+            const double x = at(z, 0).x();
+            double outermost = -1e9;
+            for (const std::vector<Vec2>& line : lines) {
+                for (std::size_t k = 0; k < line.size(); ++k) {
+                    const Vec2& p = line[k];
+                    const Vec2& q = line[(k + 1) % line.size()];
+                    if (p.x() != q.x() && (p.x() - x) * (q.x() - x) <= 0.0) {
+                        const double t = (x - p.x()) / (q.x() - p.x());
+                        outermost = std::max(outermost, way * (p.y() + t * (q.y() - p.y())));
+                    }
+                }
+            }
+            out.push_back(outermost);
+        }
+        return out;
+    };
+    const auto finished = [&](bool inControl, double along) {
+        TurnFinishParams p;
+        p.side = outside ? tooling::TurningSide::Outside : tooling::TurningSide::Inside;
+        p.inControl = inControl;
+        p.awayFromChuck = away;
+        p.stockToLeaveZ = along;
+        LatheStock stock(bar);
+        cut(stock, b.tool, tipPath(turnFinish({part, stock.profile()}, p, b.context()), b.tool));
+        return surface(stock.profile());
+    };
+    const auto most = [](const std::vector<double>& a, const std::vector<double>& c) {
+        double by = 0.0;
+        for (std::size_t k = 0; k < a.size(); ++k) {
+            by = std::max(by, a[k] - c[k]);
+        }
+        return by;
+    };
+    INFO((round ? "round" : std::to_string(slope) + " degrees")
+         << " behind " << bit << " mm, nose " << nose << (outside ? "" : ", in a bore")
+         << (away ? ", away" : ""));
+    CHECK(most(surface(part), finished(true, 0.0)) < 2e-3);
+    // Stock to leave (Z) makes and moves such a bit too: never deeper than in the computer.
+    for (const double along : {0.0, -0.001, -0.002, -0.003, -0.004, -0.005, -0.0075, -0.01, -0.0125,
+                               -0.015, -0.02, -0.025, -0.03, -0.035, -0.04, -0.045, -0.05}) {
+        const std::vector<double> inComputer = finished(false, along);
+        const std::vector<double> inControl = finished(true, along);
+        INFO("Stock to leave (Z) " << along);
+        CHECK(most(inComputer, inControl) < 0.01);
+        if (along == 0.0) { // nor is more left on, but for the wider rounds
+            CHECK(most(inControl, inComputer) < 0.03);
+        }
+        if (bit > 0.02) {
+            break; // far longer than what (Z) moves it by
+        }
+    }
+}
