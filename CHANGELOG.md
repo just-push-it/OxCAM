@@ -142,6 +142,9 @@ the GitHub release takes its notes from it, so every release needs its section b
   20 mm bore with an 8 mm cross hole was 229 lines instead of 23, and up to 0.004 mm small in diameter at
   the hole. A roughing pass could stop at the hole and leave the bore behind it for the next pass. A
   straight bore is now cut as it is without the hole. A tapered bore keeps the small steps
+- **Fixed: face grooving cut the point off a ring in the groove's floor** (#623). Each plunge now stops
+  at the highest point under the insert, so the ring keeps its full height. More stock stays beside it,
+  where the square insert doesn't reach
 
 ### Stock
 
