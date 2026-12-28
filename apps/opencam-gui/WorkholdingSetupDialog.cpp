@@ -69,15 +69,15 @@ constexpr int kSourceRole = Qt::UserRole;
 constexpr int kIdRole = Qt::UserRole + 1;
 constexpr int kOptionRole = Qt::UserRole + 2;
 
-/// The flat faces of a soft jaw that look up in the vise, below its highest one.
-std::vector<int> floorsBelowTop(const cad::Model& jaw, const Transform3& toVise) {
+/// The flat faces of a finished soft jaw (its model has Z up in the vise) that look up, below its
+/// highest one.
+std::vector<int> floorsBelowTop(const cad::Model& jaw) {
     std::vector<std::pair<int, double>> up;
     double top = -std::numeric_limits<double>::infinity();
     for (int f = 1; f <= cad::subShapeCount(jaw, cad::SubShapeType::Face); ++f) {
         const auto g = cad::subShapeGeometry(jaw, cad::SubShapeType::Face, f);
-        if (g.kind == cad::SubShapeGeometry::Kind::Plane &&
-            (toVise.linear() * g.direction).z() > 0.999) {
-            up.emplace_back(f, (toVise * g.point).z());
+        if (g.kind == cad::SubShapeGeometry::Kind::Plane && g.direction.z() > 0.999) {
+            up.emplace_back(f, g.point.z());
             top = std::max(top, up.back().second);
         }
     }
@@ -759,7 +759,7 @@ void WorkholdingSetupDialog::updatePreview() {
                                                           : std::nullopt});
                         // Finished soft jaws on their own: with the part they stay darker than it.
                         if (body.jawSide != 0 && !partDrawn) {
-                            models.back().jawFloors = floorsBelowTop(*m, body.toWcs);
+                            models.back().jawFloors = floorsBelowTop(*m);
                         }
                     }
                 }

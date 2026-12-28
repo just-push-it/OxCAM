@@ -807,7 +807,8 @@ int checkSoftJaws(MainWindow& window, const std::filesystem::path& out) {
     pressPick();
     check(viewShows(false, true), "Pick shows the part");
     pressPick();
-    check(jawsDrawnApart(false), "with the part the jaws are drawn as the rest of the vise");
+    check(drawn() == whole && jawsDrawnApart(false),
+          "with the part the jaws are drawn as the rest of the vise");
     tick("workholdingSetupStock")->click();
     dialog->showMaximized();
     settle();
