@@ -101,6 +101,21 @@ else the program is point for point the profile, sharp inside corners included.
   Fanuc 0i-TC alarm list has 041 for overcutting, without saying which shapes give it. The program does
   not depend on it.
 
+**Down a drill point (#611).** A blind bore's pass ends with the nose's centre on the axis. In a cone the
+nose is against both sides of it there, `rn / cos t` in front of the point, for sides at `t` to the face.
+
+- *In the computer, and roughing's pass along the profile:* the path ends where it crosses the axis
+  (`noseCentrePath`). It kept the Z of its next point, which lies past the axis, so the last move tilted
+  into the cone: 0.21 mm with a 0.8 mm nose and a 118° point.
+- *In the control* the program ran on to the point, and the nose past the axis into the other side.
+  `withinReach` now ends it on a flat, square to the axis, that touches the nose there. As in the other
+  corners the nose is taken 5% larger, so the move along the flat keeps some length. The corner of
+  the flat lies on the cone, not inside the part. Where the bottom is curved, the program follows the
+  nose's tangents instead, with as few corners as stay out of the part. All of it is worked out from
+  the wall where the nose touches it: the nose's path can end in a piece of a few microns, which does
+  not say which way the wall goes.
+- *A flat at least `rn tan(t/2)` in radius* has room for the nose: nothing changes.
+
 **A lead-out the nose does not fit in front of (#586).** With the compensation on along it, a lead-out
 shorter than the nose radius (a 1 mm one with a 1.6 mm nose) ends with the nose 0.6 mm in the part, and a
 last move shorter than the nose (a limit just below a step) runs it into the step. The length is the
@@ -145,6 +160,11 @@ Rough and profile passes stay in the computer: nothing is gained from wear offse
 - **`TurningStockTest` "goes round a corner at any wall height":** slopes from -40° to 30° into walls
   every 0.0043 mm, two noses, on size and under it, outside and in a bore, both ways: the nose, offset as
   a control does it, stays within 0.01 mm.
+- **`TurningStockTest` "down to a drill point":** both compensations and roughing, points of 90° to 140°,
+  without a flat, with one too narrow and one wide enough: the nose stays off both sides of the cone,
+  ends on the axis and leaves no more than it must.
+- **`TurningStockTest` "down to a curved bore bottom":** rounds and curves of 0.55 to 1.5 times the nose at
+  the bottom of a drill point: the program and the nose stay out of the part.
 - **`LatheStockTest` "leaves a ramp at the back end":** outside and in a bore, both ways, with Past back
   end at 0, half a nose radius, one and more: the simulation cuts as posted, and the part's end is
   finished only from one nose radius on.

@@ -349,7 +349,9 @@ HeightsArea heightsArea(const Document& doc, const Setup& setup, const Operation
 // 92: turning moves the whole profile by Stock to leave on the diameter and along Z, whatever its
 // angle (#605, DL-0149)
 // 93: a turning finish In control goes round every corner its nose does not fit (#606, DL-0051)
-inline constexpr int kToolpathRevision = 93;
+// 94: a turning finish, and roughing's pass along the profile, down a drill point to the axis end
+// with the nose against both sides of it (#611, DL-0051)
+inline constexpr int kToolpathRevision = 94;
 
 /// The containment (strategies::kBoundaryToolKey) of an operation that machined outside its
 /// machining boundary, which is no longer offered (#373): none chosen yet. Generation refuses it.

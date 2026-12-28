@@ -126,6 +126,10 @@ the GitHub release takes its notes from it, so every release needs its section b
   cuts the value you set. The simulation of an In control finish shows it too
 - **Turning Finish has a Spring pass** (#607). It runs the whole finish a second time at the same points,
   feed and speed, for what deflection left. It is off by default, and finishes without it cut as before
+- **Fixed: a turning finish or rough down to a drill point cut too deep at the center** (#611). On a 118°
+  point with **Stock to leave** 0, a finish went 0.1 to 0.4 mm into the cone. The cut now ends where the
+  nose touches both sides of it, with the nose on center, and leaves a small tip at the very bottom. A
+  bore with a flat bottom wide enough for the nose cuts as before
 
 ### Stock
 

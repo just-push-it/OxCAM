@@ -240,6 +240,9 @@ simulation shows.
 Over the whole profile the pass stops where the stock it starts from ends, such as at a hole drilled
 before it. With **Z back** set it runs to there.
 
+Down a drill point, a finish and roughing's **Profile pass** end where the nose touches both sides of the
+cone. That leaves a small tip at the very bottom: 0.07 mm high with a 0.4 mm nose on a 118° point.
+
 At the end of the pass, an outside tool that finishes against stock still left behind the
 part, such as the bar left for parting off, feeds up that stock's face until it is clear of it,
 then rapids away. A finished bore is left along Z, inside the narrowest diameter on
