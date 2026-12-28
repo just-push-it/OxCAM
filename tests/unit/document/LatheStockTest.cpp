@@ -1277,7 +1277,7 @@ TEST_CASE("a finish compensated in the control follows only what the nose reache
         return out;
     };
     const Points partSurface = placed(shape);
-    // What the pass is to cut: that surface, or so much under it from its own front face on.
+    // What the pass is to cut: that surface, or so much under it from the part's front on.
     const Points even = level ? Points{shape.front(), shape.back()} : shape;
     Points asked = even;
     for (std::size_t n = 0; n < even.size(); ++n) {
@@ -1286,16 +1286,12 @@ TEST_CASE("a finish compensated in the control follows only what the nose reache
         const double way = in + on > 0.0 ? 1.0 : in + on < 0.0 ? -1.0 : 0.0;
         asked[n] += Vec2(-way * leave, across); // up towards the back end, or down
     }
-    asked.front().x() -= leave;
     const Points surface = placed(asked);
     const auto solid = [&](double under) {
         Points outline = partSurface;
         const double other = inside ? 25.0 : 0.0;
         for (Vec2& q : outline) {
             q.y() += inside ? under : -under;
-        }
-        if (under > 0.0) { // the face the pass starts at is cut back already
-            (away ? outline.back() : outline.front()).x() += away ? -leave : leave;
         }
         outline.insert(outline.begin(), Vec2(outline.front().x(), other));
         outline.emplace_back(outline.back().x(), other);

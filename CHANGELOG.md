@@ -131,9 +131,9 @@ the GitHub release takes its notes from it, so every release needs its section b
   nose touches both sides of it, with the nose on center, and leaves a small tip at the very bottom. A
   bore with a flat bottom wide enough for the nose cuts as before
 - **Fixed: a turning finish with a negative Stock to leave (Z) cut the front edge to the wrong size** (#619).
-  At -1 mm it was up to 0.8 mm too deep on the diameter there, or In control left up to 0.9 mm on. The
-  pass now runs in at the first diameter from the part's own front, where the **Feed** is measured from
-  too. A **Z front** you set at the part's front is no longer refused for the stock there
+  The edge came out up to a nose radius too small per side, or In control sometimes too big. The pass
+  now runs in at the first diameter from the part's own front, and the **Feed** is measured from there.
+  A **Z front** set at the part's front is no longer refused for the stock there
 
 ### Stock
 
