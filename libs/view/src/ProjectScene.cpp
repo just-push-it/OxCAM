@@ -58,7 +58,8 @@ ProjectScene projectScene(const document::Document& doc, const ProjectSceneOptio
     if (setup) {
         try {
             // Stock beyond its reach: the jaws as far as they go, in red (the setup page says why).
-            if (const auto pose = document::shownWorkholdingPose(doc, *setup)) {
+            if (const auto pose =
+                    document::shownWorkholdingPose(doc, *setup, options.onlyKeptStock)) {
                 const Transform3 wcsToProject = setup->wcs.toParent();
                 for (const document::PosedPart& body : pose->parts) {
                     if (!body.shown) {

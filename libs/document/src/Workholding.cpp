@@ -8,6 +8,7 @@
 #include "ocam/document/PostSetup.hpp"
 #include "ocam/document/Simulate.hpp"
 #include "ocam/document/SoftJaws.hpp"
+#include "ocam/document/ToolpathCache.hpp"
 
 #include <ocam/cad/Datum.hpp>
 #include <ocam/cad/Primitives.hpp>
@@ -3384,14 +3385,59 @@ std::optional<WorkholdingPose> posedWithSoftJaws(const Document& doc, const Setu
     return pose;
 }
 
+/// The frame a mill's workholding is posed in (project frame): along the stock's axes (DL-0103),
+/// its up along Z.
+Transform3 posingFrame(const Setup& setup) {
+    Transform3 up = Transform3::Identity();
+    up.linear() = holdingFrame(setup.workholding->up);
+    return setup.wcs.toParent() * stockFrameInWcs(setup) * up;
+}
+
+/// `box`, the stock's box in posingFrame, with its bottom and its width between the jaws as the
+/// earlier setups left them: the width over the depth that is in the jaws. Along the jaws it stays,
+/// so the stock stays where it was in them.
+geom3d::Aabb3 closedOnWhatIsLeft(geom3d::Aabb3 box, const sim::Stock& left, int across,
+                                 double depth) {
+    double bottom = std::numeric_limits<double>::infinity();
+    const sim::DexelGrid& up = left.grid(2);
+    for (int j = 0; j < up.nv(); ++j) {
+        for (int i = 0; i < up.nu(); ++i) {
+            if (const sim::IntervalList& ray = up.ray(i, j); !ray.empty()) {
+                bottom = std::min(bottom, static_cast<double>(ray.front().lo));
+            }
+        }
+    }
+    double lo = std::numeric_limits<double>::infinity();
+    double hi = -lo;
+    const sim::DexelGrid& g = left.grid(across);
+    const double top = bottom + std::max(depth, g.spacing());
+    for (int j = 0; j < g.nv(); ++j) {
+        for (int i = 0; i < g.nu(); ++i) {
+            const double z = g.uAxis() == 2 ? g.u(i) : g.v(j);
+            const sim::IntervalList& ray = g.ray(i, j);
+            if (z >= bottom && z <= top && !ray.empty()) {
+                lo = std::min(lo, static_cast<double>(ray.front().lo));
+                hi = std::max(hi, static_cast<double>(ray.back().hi));
+            }
+        }
+    }
+    if (lo < hi) {
+        box.min.z() = bottom;
+        box.min[across] = lo;
+        box.max[across] = hi;
+    }
+    return box;
+}
+
 /// The setup's workholding placed around its stock, without the check of a chuck on a rotary
 /// axis (posedForSetup).
-std::optional<WorkholdingPose> posedAroundStock(const Document& doc, const Setup& setup) {
+std::optional<WorkholdingPose> posedAroundStock(const Document& doc, const Setup& setup,
+                                                bool onlyIfKept) {
     if (const Setup* source = workholdingSource(doc.project(), setup)) {
         // Kept from the source setup (DL-0101): where it closed there, on that setup's stock, at
         // the same place in the project (the stock, part and workholding are one clamped unit),
         // in this setup's WCS. Not closed again on what the source left.
-        std::optional<WorkholdingPose> pose = posedAroundStock(doc, *source);
+        std::optional<WorkholdingPose> pose = posedAroundStock(doc, *source, onlyIfKept);
         if (!pose) {
             return pose;
         }
@@ -3469,6 +3515,15 @@ std::optional<WorkholdingPose> posedAroundStock(const Document& doc, const Setup
             if (!inJaws.isEmpty()) {
                 bounds.min.head<2>() = inJaws.min.head<2>();
                 bounds.max.head<2>() = inJaws.max.head<2>();
+            }
+        }
+        // A vise closes on what the earlier setups left between its jaws (DL-0150), not on the
+        // block it was.
+        if (closesOnCarriedStock(doc.project(), setup)) {
+            if (const auto left =
+                    stockLeftByEarlierSetups(doc, setup, posingFrame(setup), onlyIfKept)) {
+                bounds = closedOnWhatIsLeft(bounds, left->stock, sw.rotation % 180 == 0 ? 0 : 1,
+                                            gripDepthInUse(*w, *held, sw));
             }
         }
         bounds = geom3d::transformed(bounds, toWcs);
@@ -3989,8 +4044,9 @@ std::optional<WorkholdingReach> stockInTheWay(const Document& doc, const Setup& 
                             pose.parts[first.by].name};
 }
 
-std::optional<WorkholdingPose> posedForSetup(const Document& doc, const Setup& setup) {
-    std::optional<WorkholdingPose> pose = posedAroundStock(doc, setup);
+std::optional<WorkholdingPose> posedForSetup(const Document& doc, const Setup& setup,
+                                             bool onlyIfKept = false) {
+    std::optional<WorkholdingPose> pose = posedAroundStock(doc, setup, onlyIfKept);
     if (!pose || !setup.workholding) {
         return pose;
     }
@@ -4065,8 +4121,33 @@ std::optional<WorkholdingPose> setupWorkholdingPose(const Document& doc, const S
     return pose;
 }
 
-std::optional<WorkholdingPose> shownWorkholdingPose(const Document& doc, const Setup& setup) {
-    return posedForSetup(doc, setup);
+std::optional<WorkholdingPose> shownWorkholdingPose(const Document& doc, const Setup& setup,
+                                                    bool onlyIfKept) {
+    return posedForSetup(doc, setup, onlyIfKept);
+}
+
+bool closesOnCarriedStock(const Project& project, const Setup& setup) {
+    if (const Setup* source = workholdingSource(project, setup)) {
+        return closesOnCarriedStock(project, *source);
+    }
+    if (setup.stock.kind != StockKind::FromSetup || !setup.workholding) {
+        return false;
+    }
+    const SetupWorkholding& sw = *setup.workholding;
+    const machine::Machine* machine = findMachineFor(project, setup);
+    const WorkholdingTemplate* w = project.findWorkholding(sw.templateId);
+    const StockHolding* held = w ? holdingUsed(*w, sw) : nullptr;
+    const bool ownJaws = sw.cutsJaws || (sw.softJaws && sw.softJaws->model);
+    return machine && !machine->isLathe() && held && held->kind == HoldingKind::Jaws && !ownJaws;
+}
+
+bool waitsForCarriedStock(const Document& doc, const Setup& setup) {
+    if (const Setup* source = workholdingSource(doc.project(), setup)) {
+        return waitsForCarriedStock(doc, *source);
+    }
+    return closesOnCarriedStock(doc.project(), setup) &&
+           !stockSources(doc.project(), setup).empty() &&
+           !stockLeftByEarlierSetups(doc, setup, posingFrame(setup), true);
 }
 
 bool jawSetFits(const WorkholdingTemplate& chuck, const WorkholdingTemplate& jawSet) {

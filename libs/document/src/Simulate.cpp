@@ -1353,7 +1353,13 @@ std::string keyBase(const Document& doc, const Setup& setup, const SimulationOpt
     // Where the work sits on the machine (toolpath keys leave the placement out).
     machine::WorkMount mount;
     try {
-        mount = workMount(withPlacedWorkholding(doc, setup), *machine);
+        // On the machine by a vise that closes on what earlier setups left: that depends on what is
+        // in the key already, and is not worked out for it.
+        const bool byVise = setup.placement &&
+                            (setup.placement->mountPoint == MountPoint::WorkholdingDatum ||
+                             setup.placement->mountPoint == MountPoint::WorkholdingBox) &&
+                            closesOnCarriedStock(p, setup);
+        mount = workMount(byVise ? setup : withPlacedWorkholding(doc, setup), *machine);
     } catch (const Error& e) {
         text += e.what();
     }
@@ -2059,6 +2065,57 @@ StockBefore stockBeforeOperation(const Document& doc, const Setup& setup, const 
         }
         keep(i + 1, out);
     }
+    return out;
+}
+
+std::shared_ptr<const StockCheckpoint> stockLeftByEarlierSetups(const Document& doc,
+                                                                const Setup& setup,
+                                                                const Transform3& frame,
+                                                                bool onlyIfKept) {
+    const std::vector<const Setup*> sources = stockSources(doc.project(), setup);
+    if (sources.empty()) {
+        return nullptr;
+    }
+    const Setup& source = *sources.back();
+    SimulationOptions options;
+    options.compare = false;
+    std::string text = "stock left|";
+    for (int k = 0; k < 12; ++k) {
+        text += fmt::format("{:.9g} ", frame.matrix().data()[k]);
+    }
+    const std::string key = hashed(text + simulationInputKey(doc, source, options));
+    ToolpathCache& cache = doc.toolpathCache();
+    const std::uint64_t epoch = cache.stockEpoch(); // before anything is read from the cache
+    if (auto kept = cache.findStock(key); kept || onlyIfKept) {
+        return kept;
+    }
+    std::optional<geom3d::Mesh> mesh = stockMeshInWcs(doc, setup);
+    if (!mesh) {
+        return nullptr;
+    }
+    const Transform3 wcs = setup.wcs.toParent();
+    mesh->transform(frame.inverse() * wcs);
+    const geom3d::Aabb3 bounds = mesh->bounds();
+    const double h = std::clamp(bounds.size().maxCoeff() / 250.0, 0.1, 2.0);
+    StockCheckpoint left;
+    left.stock = sim::Stock::fromMesh(*mesh, bounds, h, true);
+    CancelToken never;
+    const bool turned = std::ranges::any_of(sources, [&](const Setup* s) {
+        const machine::Machine* m = findMachineFor(doc.project(), *s);
+        return m && m->isLathe();
+    });
+    if (turned) {
+        // What a lathe left is a turned profile: as that setup's simulation has it.
+        NullProgress quiet;
+        options.resolution = h;
+        const SetupSimulation before = simulateSetup(doc, source.id, options, never, quiet);
+        left.stock = sim::resampleStock(before.lastStock(true),
+                                        frame.inverse() * source.wcs.toParent(), left.stock);
+    } else {
+        carryEarlierSetups(doc, setup, left.stock, never, left.warnings, wcs.inverse() * frame);
+    }
+    auto out = std::make_shared<const StockCheckpoint>(std::move(left));
+    cache.storeStock(key, out, epoch);
     return out;
 }
 

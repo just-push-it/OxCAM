@@ -656,8 +656,14 @@ void Document::keepWcsOrigins(Project& next) {
         Setup& s = next.setups[i];
         const bool sameSetup = i < project_.setups.size() && project_.setups[i].id == s.id;
         const machine::Machine* machine = findMachineFor(next, s);
+        // So are they of one measured on a vise that closes on what was left (DL-0150).
+        const bool onVise = s.originFrom &&
+                            (s.originFrom->from == OriginFrom::FixtureBox ||
+                             (s.originFrom->from == OriginFrom::Point && !s.originFrom->point &&
+                              s.originFrom->workholdingPoint)) &&
+                            closesOnCarriedStock(next, s);
         const bool carriesCuts =
-            s.stock.kind == StockKind::FromSetup && machine && machine->isLathe();
+            (s.stock.kind == StockKind::FromSetup && machine && machine->isLathe()) || onVise;
         const bool same = sameEarlier && sameSetup && (!carriesCuts || sameEarlierCuts) &&
                           sameOriginInputs(project_.setups[i], s);
         sameEarlierCuts =

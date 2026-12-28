@@ -27,6 +27,8 @@ struct ProjectSceneOptions {
     /// The selected operation: its own tool axis shows, if it has an orientation.
     std::optional<Uuid> operation;
     bool workholdingPickable = false; ///< Workholding bodies take picks (a WCS origin on them).
+    /// Does not wait for the stock earlier setups left (document::shownWorkholdingPose).
+    bool onlyKeptStock = false;
 };
 
 struct ProjectScene {

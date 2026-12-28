@@ -462,8 +462,17 @@ bool jawSetFits(const WorkholdingTemplate& chuck, const WorkholdingTemplate& jaw
 /// body, unless the stock fits through its bore; a master jaw; a step) is in its way.
 std::optional<WorkholdingPose> setupWorkholdingPose(const Document& doc, const Setup& setup);
 /// The same for showing it: stock beyond its reach is posed as far as it goes, and said in
-/// `outOfReach`, so the views draw what does not reach. Other problems still throw.
-std::optional<WorkholdingPose> shownWorkholdingPose(const Document& doc, const Setup& setup);
+/// `outOfReach`, so the views draw what does not reach. Other problems still throw. With
+/// `onlyIfKept` a vise that closes on what earlier setups left (closesOnCarriedStock) does not wait
+/// for that to be worked out: it stands around the first setup's stock until it is.
+std::optional<WorkholdingPose> shownWorkholdingPose(const Document& doc, const Setup& setup,
+                                                    bool onlyIfKept = false);
+/// The setup's vise closes on what earlier setups left of its stock (DL-0150): a jaw holding on a
+/// mill, its stock from an earlier setup, or kept from such a setup. Not a vise with its generated
+/// soft jaws, which stand where the part puts them.
+bool closesOnCarriedStock(const Project& project, const Setup& setup);
+/// What it closes on is not worked out yet (shownWorkholdingPose with `onlyIfKept`).
+bool waitsForCarriedStock(const Document& doc, const Setup& setup);
 
 /// Where a datum of the setup's workholding is (not one of the template's: one picked on its
 /// parts, or offset from one of its datums), project frame, with the workholding placed around

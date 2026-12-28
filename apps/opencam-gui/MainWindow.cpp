@@ -1519,6 +1519,48 @@ void MainWindow::toggleModelShown(const Uuid& model) {
     refreshView();
 }
 
+void MainWindow::closeViseOnCarriedStock() {
+    const std::optional<Uuid> id = currentSetupId();
+    const document::Setup* setup = id ? doc_->project().findSetup(*id) : nullptr;
+    if (closingVise_ || !setup || !document::closesOnCarriedStock(doc_->project(), *setup)) {
+        return;
+    }
+    // Their toolpaths come first, each its own job.
+    for (const document::Setup* source : document::stockSources(doc_->project(), *setup)) {
+        if ((jobRunning_ && runningJob_.setupId == source->id) ||
+            std::ranges::any_of(jobs_,
+                                [&](const ToolpathJob& j) { return j.setupId == source->id; })) {
+            return;
+        }
+    }
+    if (!document::waitsForCarriedStock(*doc_, *setup)) {
+        return;
+    }
+    closingVise_ = true;
+    auto snapshot = std::make_shared<const document::Document>(doc_->snapshot());
+    auto known = std::make_shared<bool>(false);
+    runInBackground(
+        std::make_shared<CancelToken>(),
+        [snapshot, known, setupId = *id] {
+            try {
+                const document::Setup* s = snapshot->project().findSetup(setupId);
+                (void)document::shownWorkholdingPose(*snapshot, *s);
+                *known = !document::waitsForCarriedStock(*snapshot, *s);
+            } catch (const std::exception&) {
+                // the setup's page says why it cannot be placed
+            }
+        },
+        [this, known] {
+            closingVise_ = false;
+            if (*known && doc_) {
+                if (!panel_->isAncestorOf(QApplication::focusWidget())) { // not under an edit
+                    panel_->showSelection(tree_->selection());
+                }
+                refreshView();
+            }
+        });
+}
+
 void MainWindow::refreshView() {
     const bool orientRequested = std::exchange(orientRequested_, false);
     if (placing_) {
@@ -1535,6 +1577,8 @@ void MainWindow::refreshView() {
         options.operation = selected.id;
     }
     options.workholdingPickable = workholdingPickable_;
+    options.onlyKeptStock = true; // closeViseOnCarriedStock() draws it again when it is known
+    closeViseOnCarriedStock();
     view::ProjectScene scene = view::projectScene(*doc_, options);
     for (view::SceneModel& m : scene.models) {
         if (!hiddenModels_.contains(m.of ? m.of->model : m.id)) {
@@ -1755,6 +1799,7 @@ void MainWindow::startNextToolpathJob() {
                 refreshToolpathData();
             }
             startNextToolpathJob();
+            closeViseOnCarriedStock();
         });
 }
 
