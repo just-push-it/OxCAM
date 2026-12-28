@@ -92,6 +92,14 @@ the GitHub release takes its notes from it, so every release needs its section b
   choose another start point or a smaller tool. Contours that were clear do not change
 - **With In computer, a large vertical lead no longer cuts a thin island under it** (#545). It is made
   smaller until it is clear, or left out, with the usual warning
+- **A vise in a second setup closes on what the first setup left** (#615). It closed on the block the
+  first setup started with, so its jaws were off the part by whatever had been machined away, and
+  collision checks and Avoid / trim used them there. Parallels now sit under the part too. With
+  **Jaw position** at **Manual** the opening stays as typed, with the first jaw against the part. The
+  3D view shows the stock of such a setup as the first setup left it, not as the first block. In
+  saved projects with such a setup the vise moves, and toolpaths that keep clear of it change once
+  they are regenerated. A WCS origin measured on that vise, or on a lathe's chuck holding what an
+  earlier setup left, now also follows when a formula or a pattern changes the earlier setup's cuts
 
 ### Turning
 
@@ -233,6 +241,10 @@ the GitHub release takes its notes from it, so every release needs its section b
   `setup.workholding`
 - **The setup's workholding window opens at the size and place you left it** (#593), and **Stock** and
   **Part** next to **Fit** hide them in its view, so the jaws' pockets can be seen
+- **Soft jaws are easy to see without the part** (#616). In the workholding window, with **Part** unticked,
+  the finished jaws are lighter than the vise and the background, with dark outlines, and the floor of the
+  pocket is darker than the jaw tops. With the part shown nothing changes. **Workholding** next to
+  **Stock** and **Part** shows or hides the vise and its jaws
 - **An error while generating soft jaws can be closed right away** (#593). The progress window could stay
   open on top of the message, and had to be cancelled before OK worked. The same goes for importing machine
   and workholding parts, and for exporting setup sheets

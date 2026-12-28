@@ -56,7 +56,8 @@ public:
     void setModels(const std::vector<ViewModel>& models);
 
     /// Translucent stock overlay, or none.
-    void setStock(const std::optional<document::StockShape>& stock);
+    void setStock(const std::optional<document::StockShape>& stock,
+                  const std::optional<document::StockLeft>& left = std::nullopt);
     /// Whether the stock shows (View > Show Stock): off, neither the stock overlay nor a stock
     /// model is drawn or picked. The simulated stock is not affected.
     void setStockShown(bool on);

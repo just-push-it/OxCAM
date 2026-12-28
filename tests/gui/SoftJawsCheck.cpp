@@ -583,6 +583,17 @@ int checkSoftJaws(MainWindow& window, const std::filesystem::path& out) {
         return std::pair(finished, rest);
     };
     const std::pair whole(2, true);
+    // Without the part, the finished jaws are drawn apart from the vise, each with its pocket's
+    // floor (#616).
+    const auto jawsDrawnApart = [&](bool apart) {
+        const doc::Document& edited = dialog->edited();
+        test::OcctViewProbe view(WorkholdingSetupDialogProbe(*dialog).preview());
+        const auto pose =
+            doc::shownWorkholdingPose(edited, *edited.project().findSetup(dialog->setupId()));
+        return std::all_of(pose->parts.begin(), pose->parts.end(), [&](const doc::PosedPart& p) {
+            return view.jawFloors(p.id) == (apart && p.jawSide != 0 ? 1 : -1);
+        });
+    };
     check(field("setupSoftJawGap") && field("setupSoftJawClearance") &&
               field("setupSoftJawRelief") && field("setupSoftJawClearance")->mm() == 0.0 &&
               field("setupSoftJawRelief")->mm() == 0.0,
@@ -741,8 +752,8 @@ int checkSoftJaws(MainWindow& window, const std::filesystem::path& out) {
     check(saysFailureAlone(window, false), "and one before it stays alone");
 
     // Its size, and what its view shows, are as they were left (#593).
-    for (const char* key :
-         {"workholdingSetupGeometry", "workholdingSetupStock", "workholdingSetupPart"}) {
+    for (const char* key : {"workholdingSetupGeometry", "workholdingSetupStock",
+                            "workholdingSetupPart", "workholdingSetupHolding"}) {
         QSettings().remove(QString::fromLatin1(key)); // of an earlier run
     }
     dialog = main.setUpWorkholding(setupId);
@@ -756,6 +767,14 @@ int checkSoftJaws(MainWindow& window, const std::filesystem::path& out) {
                tick("workholdingSetupPart")->isChecked() == model &&
                view.drawsStockOverlay() == stock && view.drawsModel(part) == model;
     };
+    const auto noneDrawn = [&] {
+        const doc::Document& edited = dialog->edited();
+        test::OcctViewProbe view(WorkholdingSetupDialogProbe(*dialog).preview());
+        const auto pose =
+            doc::shownWorkholdingPose(edited, *edited.project().findSetup(dialog->setupId()));
+        return std::ranges::none_of(pose->parts,
+                                    [&](const doc::PosedPart& p) { return view.drawsModel(p.id); });
+    };
     check(tick("workholdingSetupStock") && tick("workholdingSetupPart") && viewShows(true, true),
           "the stock and the part are shown at first");
     save(WorkholdingSetupDialogProbe(*dialog).snapshot(), "shown.png");
@@ -768,6 +787,19 @@ int checkSoftJaws(MainWindow& window, const std::filesystem::path& out) {
     tick("workholdingSetupPart")->click();
     settle();
     check(viewShows(false, false) && drawn() == whole, "without the part");
+    check(jawsDrawnApart(true), "the jaws and their floors are drawn apart from the vise");
+    check(tick("workholdingSetupHolding")->isChecked(), "the workholding is shown at first");
+    tick("workholdingSetupHolding")->click();
+    settle();
+    check(viewShows(false, false) && noneDrawn(), "without the workholding");
+    dialog->reject();
+    dialog = main.setUpWorkholding(setupId);
+    settle();
+    check(!tick("workholdingSetupHolding")->isChecked() && noneDrawn(),
+          "opened again: still without it");
+    tick("workholdingSetupHolding")->click();
+    settle();
+    check(drawn() == whole && jawsDrawnApart(true), "and back");
     dialog->reject();
     dialog = main.setUpWorkholding(setupId);
     settle();
@@ -775,6 +807,8 @@ int checkSoftJaws(MainWindow& window, const std::filesystem::path& out) {
     pressPick();
     check(viewShows(false, true), "Pick shows the part");
     pressPick();
+    check(drawn() == whole && jawsDrawnApart(false),
+          "with the part the jaws are drawn as the rest of the vise");
     tick("workholdingSetupStock")->click();
     dialog->showMaximized();
     settle();

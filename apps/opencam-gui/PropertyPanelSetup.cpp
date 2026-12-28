@@ -1109,7 +1109,7 @@ void PropertyPanel::buildWorkholding(QFormLayout* form, const Setup& setup) {
         form->addRow(QString(), label);
     };
     try {
-        if (const auto pose = document::shownWorkholdingPose(*doc_, setup)) {
+        if (const auto pose = document::shownWorkholdingPose(*doc_, setup, true)) {
             if (pose->outOfReach) {
                 problem(qs(document::reachMessage(*pose->outOfReach, unit_)) + QLatin1Char('.'));
             } else if (!pose->refusal.empty()) {

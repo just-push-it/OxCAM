@@ -351,8 +351,10 @@ HeightsArea heightsArea(const Document& doc, const Setup& setup, const Operation
 // 93: a turning finish In control goes round every corner its nose does not fit (#606, DL-0051)
 // 94: a turning finish, and roughing's pass along the profile, down a drill point to the axis end
 // with the nose against both sides of it (#611, DL-0051)
-// 95: a face groove keeps the tip of a ring in its floor (#623, DL-0048)
-inline constexpr int kToolpathRevision = 95;
+// 95: a vise on a mill closes on what the earlier setups left between its jaws, not on the block
+// they started from, and toolpaths keep clear of it there (#615, DL-0150)
+// 96: a face groove keeps the tip of a ring in its floor (#623, DL-0048)
+inline constexpr int kToolpathRevision = 96;
 
 /// The containment (strategies::kBoundaryToolKey) of an operation that machined outside its
 /// machining boundary, which is no longer offered (#373): none chosen yet. Generation refuses it.

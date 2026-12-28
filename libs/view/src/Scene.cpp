@@ -11,7 +11,9 @@
 #include <ocam/cad/occt/ShapeAccess.hpp>
 #include <ocam/document/Workholding.hpp>
 #include <ocam/foundation/Error.hpp>
+#include <ocam/sim/Surface.hpp>
 
+#include <AIS_ColoredShape.hxx>
 #include <AIS_Point.hxx>
 #include <AIS_TextLabel.hxx>
 #include <AIS_Trihedron.hxx>
@@ -30,6 +32,7 @@
 #include <PrsDim_LengthDimension.hxx>
 #include <PrsDim_RadiusDimension.hxx>
 #include <Standard_Failure.hxx>
+#include <TopoDS_Iterator.hxx>
 #include <V3d_AmbientLight.hxx>
 #include <V3d_DirectionalLight.hxx>
 #include <algorithm>
@@ -38,6 +41,7 @@
 #include <gp_Ax3.hxx>
 #include <gp_Circ.hxx>
 #include <gp_Pln.hxx>
+#include <map>
 #include <numbers>
 #include <span>
 
@@ -53,6 +57,13 @@ constexpr std::uint32_t kDimensionColour = 0x2EC4FF;
 constexpr double kGhostTransparency = 0.6;
 /// A stock model, as the stock overlay of other stock shapes (setStock).
 constexpr double kStockModelTransparency = 0.75;
+
+/// The surface of simulated stock, with an edge along each of its sharp edges. Null when nothing is
+/// left.
+TopoDS_Shape leftShape(const sim::Stock& stock) {
+    const sim::DisplayMesh mesh = sim::buildSurfaceMesh(stock, 250);
+    return cad::meshShape(mesh.positions, mesh.normals, mesh.indices);
+}
 
 /// Whether a toolpath's pattern copies are where they were (#220).
 bool sameTransforms(const std::vector<Transform3>& a, const std::vector<Transform3>& b) {
@@ -196,7 +207,9 @@ bool Scene::setModels(const std::vector<SceneModel>& models) {
     for (auto it = shown_.begin(); it != shown_.end();) {
         const auto found = std::find_if(models.begin(), models.end(), [&](const SceneModel& m) {
             return m.id == it->first && &m.model.impl() == &it->second.model.impl() &&
-                   m.selectable == it->second.selectable && m.stock == it->second.stock;
+                   m.selectable == it->second.selectable && m.stock == it->second.stock &&
+                   m.jawFloors == it->second.jawFloors &&
+                   (!m.jawFloors || m.colour == it->second.colour);
         });
         if (found == models.end()) {
             context_->Remove(it->second.ais, false);
@@ -208,7 +221,8 @@ bool Scene::setModels(const std::vector<SceneModel>& models) {
     for (const auto& m : models) {
         auto it = shown_.find(m.id);
         if (it == shown_.end()) {
-            occ::handle<AIS_Shape> ais = new AIS_Shape(cad::occtShape(m.model));
+            occ::handle<AIS_Shape> ais = m.jawFloors ? new AIS_ColoredShape(cad::occtShape(m.model))
+                                                     : new AIS_Shape(cad::occtShape(m.model));
             // A matte material: the default one washes faces facing the viewer out to white.
             ais->SetMaterial(Graphic3d_MaterialAspect(Graphic3d_NameOfMaterial_Satin));
             // Parts in the colour the other models show in, fixtures in theirs, models with a
@@ -221,6 +235,9 @@ bool Scene::setModels(const std::vector<SceneModel>& models) {
             }
             ais->Attributes()->SetFaceBoundaryDraw(true);
             colourEdges(ais);
+            const ShownModel added{m.model,  m.placement, ais,      m.fixture, m.selectable,
+                                   m.colour, m.stock,     m.hidden, m.of,      m.jawFloors};
+            colourJaw(added);
             // The object's own display mode: re-displaying it after the simulation hid it would
             // otherwise fall back to the context default, wireframe.
             ais->SetDisplayMode(AIS_Shaded);
@@ -236,10 +253,7 @@ bool Scene::setModels(const std::vector<SceneModel>& models) {
             if (!m.fixture && !m.stock && modelsGhosted_) {
                 ghostModel(ais);
             }
-            const auto added =
-                shown_.emplace(m.id, ShownModel{m.model, m.placement, ais, m.fixture, m.selectable,
-                                                m.colour, m.stock, m.hidden, m.of});
-            (void)showOrErase(added.first->second);
+            (void)showOrErase(shown_.emplace(m.id, added).first->second);
         } else {
             if (!it->second.placement.isApprox(m.placement)) {
                 it->second.placement = m.placement;
@@ -265,7 +279,13 @@ bool Scene::setModels(const std::vector<SceneModel>& models) {
     return wasEmpty && !shown_.empty();
 }
 
-void Scene::setStock(const std::optional<document::StockShape>& stock) {
+void Scene::setStock(const std::optional<document::StockShape>& stock,
+                     const std::optional<document::StockLeft>& left) {
+    if (stock && left && stock_ && stockLeft_ && left->stock == stockLeft_->stock &&
+        left->toProject.isApprox(stockLeft_->toProject, 1e-12)) {
+        return; // drawn already
+    }
+    stockLeft_.reset();
     if (stock_) {
         context_->Remove(stock_, false);
         stock_.Nullify();
@@ -274,7 +294,24 @@ void Scene::setStock(const std::optional<document::StockShape>& stock) {
         context_->Remove(stockOutline_, false);
         stockOutline_.Nullify();
     }
-    if (stock) {
+    if (const TopoDS_Shape asLeft = stock && left ? leftShape(*left->stock) : TopoDS_Shape();
+        !asLeft.IsNull()) {
+        occ::handle<AIS_Shape> ais = new AIS_Shape(asLeft);
+        ais->SetLocalTransformation(toTrsf(left->toProject));
+        ais->SetColor(quantity(colors_.stockBox));
+        ais->SetTransparency(0.75);
+        if (colors_.lines) {
+            ais->Attributes()->SetWireAspect(
+                new Prs3d_LineAspect(quantity(*colors_.lines), Aspect_TOL_SOLID, 2.0));
+        }
+        // Behind the part and the jaws where it lies against them.
+        ais->SetPolygonOffsets(Aspect_POM_Fill, 2.0f, 8.0f);
+        context_->Display(ais, AIS_Shaded, -1, false);
+        context_->Deactivate(ais); // not selectable
+        stock_ = ais;
+        stockLeft_ = left;
+        applyStockOverlay();
+    } else if (stock) {
         cad::Model solid;
         // Prepared for a dovetail holding (DL-0113): the box with the tenon and slots, in its
         // own coordinates. When they cannot be made on it, the box (the setup's page says why).
@@ -331,6 +368,39 @@ void Scene::setStock(const std::optional<document::StockShape>& stock) {
             applyStockOverlay();
         }
     }
+}
+
+void Scene::colourJaw(const ShownModel& shown) const {
+    const auto jaw = occ::down_cast<AIS_ColoredShape>(shown.ais);
+    if (!jaw || shown.colour) {
+        return;
+    }
+    const auto mixed = [&](std::uint32_t with, double share) {
+        std::uint32_t out = 0;
+        for (const int shift : {16, 8, 0}) {
+            const double a = (colors_.fixture >> shift) & 0xFFu;
+            const double b = (with >> shift) & 0xFFu;
+            out |= static_cast<std::uint32_t>(std::lround(a + share * (b - a))) << shift;
+        }
+        return quantity(out);
+    };
+    const auto edges = [&](const occ::handle<Prs3d_Drawer>& drawer) {
+        drawer->SetFaceBoundaryAspect(
+            new Prs3d_LineAspect(mixed(0x000000, 0.85), Aspect_TOL_SOLID, 2.0));
+    };
+    jaw->SetColor(mixed(0xFFFFFF, 0.7));
+    if (!shown.jawFloors->empty()) {
+        std::vector<std::pair<cad::SubShapeType, int>> floors;
+        for (const int face : *shown.jawFloors) {
+            floors.emplace_back(cad::SubShapeType::Face, face);
+        }
+        const TopoDS_Shape faces = cad::subShapesCompound(shown.model, floors);
+        for (TopoDS_Iterator it(faces); it.More(); it.Next()) {
+            jaw->SetCustomColor(it.Value(), quantity(colors_.fixture));
+            edges(jaw->CustomAspects(it.Value()));
+        }
+    }
+    edges(jaw->Attributes());
 }
 
 void Scene::colourEdges(const occ::handle<AIS_Shape>& shape) const {
@@ -1386,6 +1456,10 @@ void Scene::setColors(const Colors& colors) {
             context_->SetColor(shown.ais, quantity(colors_.stockBox), false);
         } else if (shown.fixture && !shown.colour) {
             context_->SetColor(shown.ais, quantity(colors_.fixture), false);
+            if (shown.jawFloors) {
+                colourJaw(shown);
+                context_->Redisplay(shown.ais, false);
+            }
         }
     }
     if (stock_) {

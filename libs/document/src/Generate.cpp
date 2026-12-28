@@ -5058,6 +5058,7 @@ toolpath::Toolpath generateToolpathInFrame(const Document& doc, const Setup& set
     if (isNcInsert(op.type)) {
         return insertToolpath(doc.project(), op);
     }
+    workOutCarriedStock(doc, setup, cancel); // kept, for the vise it keeps clear of
     if (!op.orientation) {
         toolpath::Toolpath tp =
             withCutterWarnings(doc, setup, op, generateIn(doc, setup, setup, op, cancel, progress));
@@ -6299,7 +6300,13 @@ std::string toolpathInputKey(const Document& doc, const Setup& setup, const Oper
     }
     // Stock from earlier setups depends on them too (the whole chain); rest machining and lathes
     // also on what their operations cut (their tools and holders).
+    // So do those that keep clear of a vise closing on what the earlier setups left (DL-0150).
     const std::vector<const Setup*> sources = stockSources(p, setup);
+    const bool heldOnCut = closesOnCarriedStock(p, setup);
+    const bool cutEarlier = rest || lathe || heldOnCut;
+    if (heldOnCut) {
+        h.update("vise on what is left|");
+    }
     subset.setups.insert(subset.setups.begin(), sources.size(), Setup{});
     for (std::size_t k = 0; k < sources.size(); ++k) {
         subset.setups[k] = *sources[k];
@@ -6312,10 +6319,40 @@ std::string toolpathInputKey(const Document& doc, const Setup& setup, const Oper
                 subset.workholdings.push_back(*held);
             }
         }
-        if (!rest && !lathe) {
+        if (!cutEarlier) {
             continue;
         }
+        // What its toolpaths depend on besides: what they keep clear of, and the sketches they stay
+        // in.
+        const auto addHolding = [&](const std::optional<Uuid>& id) {
+            if (const WorkholdingTemplate* w = id ? p.findWorkholding(*id) : nullptr;
+                w && !subset.findWorkholding(w->id)) {
+                subset.workholdings.push_back(*w);
+            }
+        };
+        if (sources[k]->workholding) {
+            addHolding(sources[k]->workholding->templateId);
+            addHolding(sources[k]->workholding->jawSet);
+        }
+        if (sources[k]->tailstock && sources[k]->tailstock->centre) {
+            if (const LatheFitting* centre = p.findFitting(*sources[k]->tailstock->centre);
+                centre && !subset.findFitting(centre->id)) {
+                subset.fittings.push_back(*centre);
+            }
+        }
+        // The rotary axes its tool orientations are checked against, as for the setup's own below.
+        if (std::ranges::any_of(sources[k]->operations,
+                                [](const Operation& o) { return o.orientation.has_value(); })) {
+            if (const machine::Machine* m = p.findMachine(sources[k]->machine);
+                m && !subset.findMachine(m->id)) {
+                subset.machines.push_back(*m);
+            }
+        }
         for (const Operation& o : sources[k]->operations) {
+            if (const Sketch* sk = o.boundarySketch ? p.findSketch(*o.boundarySketch) : nullptr;
+                sk && !subset.findSketch(sk->id)) {
+                subset.sketches.push_back(*sk);
+            }
             const tooling::Tool* tool = o.toolId ? p.tools.findTool(*o.toolId) : nullptr;
             if (!tool) {
                 continue;
@@ -6336,7 +6373,8 @@ std::string toolpathInputKey(const Document& doc, const Setup& setup, const Oper
     // toolpaths do not depend on the placement.
     const auto& ops = subset.setups.back().operations;
     if (std::any_of(ops.begin(), ops.end(), [](const Operation& o) { return o.orientation; })) {
-        if (const machine::Machine* m = p.findMachine(setup.machine)) {
+        if (const machine::Machine* m = p.findMachine(setup.machine);
+            m && !subset.findMachine(m->id)) {
             subset.machines.push_back(*m);
         }
     } else {
@@ -6491,7 +6529,7 @@ std::string toolpathInputKey(const Document& doc, const Setup& setup, const Oper
     // one, and those that cut the stock it works on, in this setup or an earlier one. No other
     // toolpath depends on it, so no other key changes with it.
     for (const Setup& in : subset.setups) {
-        if (in.id != setup.id && !rest && !lathe) {
+        if (in.id != setup.id && !cutEarlier) {
             continue;
         }
         const bool cutBefore = lathe && in.id == setup.id &&
@@ -6506,7 +6544,7 @@ std::string toolpathInputKey(const Document& doc, const Setup& setup, const Oper
     // The coolants of the machines the earlier operations run on: a toolpath kept from before is
     // refused once its machine lacks its coolant (checkCoolant), and its cut is then left out of
     // the stock rest machining and the operations of a lathe work on.
-    if (rest || lathe) {
+    if (cutEarlier) {
         for (const Setup& in : subset.setups) {
             const Setup* own = in.id == setup.id ? &setup : p.findSetup(in.id);
             const machine::Machine* m = findMachineFor(p, own ? *own : in);
@@ -6573,7 +6611,7 @@ std::string toolpathInputKey(const Document& doc, const Setup& setup, const Oper
     // its operations cut.
     for (const Setup& in : subset.setups) {
         const Setup* own = in.id == setup.id ? &setup : p.findSetup(in.id);
-        if (!own || (own != &setup && !rest && !lathe)) {
+        if (!own || (own != &setup && !cutEarlier)) {
             continue;
         }
         for (const Operation& o : in.operations) {

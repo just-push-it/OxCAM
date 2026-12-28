@@ -282,7 +282,8 @@ model stays as modelled, neither resized nor swapped. The jaws close on
 the stock where it is held (`posedForSetup`): its width and middle over the grip length from its
 bottom end (the stock's mesh clipped to that slab), not its largest, so a stepped stock (from a
 model) is gripped on its step. In soft jaws that length is the depth bored less the Jaw face
-offset (DL-0069). On a lathe, stock from an earlier setup is what that setup left (DL-0044),
+offset (DL-0069). On a mill, a vise closes on what the earlier setups left
+([DL-0150](0150-vise-closes-on-what-is-left.md)). On a lathe, stock from an earlier setup is what that setup left (DL-0044),
 taken over the same length; elsewhere, the stock as the setup defines it.
 
 The wizard groups the clicked jaw parts by their angle about the axis (within 10 degrees: a
