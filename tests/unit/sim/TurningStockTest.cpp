@@ -1384,3 +1384,81 @@ TEST_CASE("a cut down to a curved bore bottom stays out of it (#611)",
     CHECK(backwards < 5e-3);
     CHECK(centre.back().y() == Approx(0.0).margin(0.02));
 }
+
+TEST_CASE("a face groove keeps the top of a ring in its floor (#623)", "[sim][lathe][turning]") {
+    using namespace strategies;
+    std::vector<Vec2> round;
+    for (int k = 0; k <= 24; ++k) {
+        const double a = kPi * k / 24.0;
+        round.emplace_back(-1.5 * std::cos(a), -5.0 + 3.0 * std::sin(a));
+    }
+    // (Radius from the ring's middle, Z).
+    const auto [shape, ring] = GENERATE_REF(table<std::string, std::vector<Vec2>>(
+        {{"pointed", {{-1.5, -5}, {0, -2}, {1.5, -5}}},
+         {"pointed, one side steeper", {{-2.5, -5}, {0, -2}, {0.5, -5}}},
+         {"rounded", round},
+         {"flat topped", {{-1.5, -5}, {-0.5, -2}, {0.5, -2}, {1.5, -5}}}}));
+    const double middle = GENERATE(13.0, 14.2, 15.0);
+    const double width = GENERATE(2.0, 3.0, 4.0);
+    // In radius and along Z.
+    const auto [across, along] = GENERATE(values<std::pair<double, double>>(
+        {{0.0, 0.0}, {0.2, 0.2}, {0.5, 0.1}, {0.1, 0.6}, {-0.2, -0.2}, {-0.3, 0.2}, {0.2, -0.3}}));
+    INFO(shape << ", middle " << middle << ", insert " << width << ", leave " << across << ", "
+               << along);
+    std::vector<Vec2> surface{{0, 0}, {10, 0}, {10, -5}}; // (radius, Z), from the axis out
+    for (const Vec2& q : ring) {
+        surface.emplace_back(middle + q.x(), q.y());
+    }
+    for (const Vec2& q : {Vec2(20, -5), Vec2(20, 0), Vec2(25, 0)}) {
+        surface.push_back(q);
+    }
+    std::vector<Vec2> outline{{-20, 0}};
+    for (const Vec2& q : surface) {
+        outline.emplace_back(q.y(), q.x());
+    }
+    outline.emplace_back(-20, 25);
+    const Regions part{{Polyline::fromPoints(outline, true), {}}};
+    Bench b{groovingInsert()};
+    b.tool.insert.width = width;
+    TurnGrooveParams p;
+    p.side = tooling::TurningSide::Face;
+    p.stockToLeaveX = 2.0 * across;
+    p.stockToLeaveZ = along;
+    LatheStock stock(rect(-20, 0, 0, 25));
+    const auto tp = turnGroove({part, stock.profile()}, p, b.context());
+    CHECK(tp.warnings.empty());
+    CHECK(cut(stock, b.tool, tp).empty());
+
+    // The front of the part, and of the stock, at a radius.
+    const auto highest = [](const std::vector<Vec2>& line, double r) {
+        double z = -20.0;
+        for (std::size_t i = 0; i + 1 < line.size(); ++i) {
+            const Vec2& a = line[i];
+            const Vec2& c = line[i + 1];
+            if (std::min(a.x(), c.x()) <= r && r <= std::max(a.x(), c.x()) && a.x() != c.x()) {
+                z = std::max(z, a.y() + (r - a.x()) / (c.x() - a.x()) * (c.y() - a.y()));
+            }
+        }
+        return z;
+    };
+    std::vector<Vec2> left;
+    for (const geom2d::Region& r : stock.profile()) {
+        for (const Vec2& q : r.outer.discretize(1e-3)) {
+            left.emplace_back(q.y(), q.x());
+        }
+        left.push_back(left.front());
+    }
+    double deepest = 0.0;
+    for (double r = 10.0 + across + 0.0137; r < 20.0 - across; r += 0.0137) {
+        double asked = highest(surface, r);
+        for (int k = -20; k <= 20; ++k) {
+            const double beside = highest(surface, r + k / 20.0 * across);
+            asked = across > 0.0 ? std::max(asked, beside) : std::min(asked, beside);
+        }
+        deepest = std::max(deepest, asked + along - highest(left, r));
+    }
+    CHECK(deepest < 5e-3);
+    if (across >= 0.0) {
+        CHECK(highest(left, middle + 1e-4) == Approx(-2.0 + along).margin(5e-3));
+    }
+}

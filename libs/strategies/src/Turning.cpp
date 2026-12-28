@@ -2438,27 +2438,16 @@ toolpath::Toolpath faceGrooves(const TurnGeometry& g, const TurnGrooveParams& p,
         positions.push_back(lo);
         for (const double r : positions) {
             ctx.cancel.throwIfCancelled();
-            // The highest within what is left on the walls of it.
+            // The highest within what is left on the walls of it, a crest's tip too.
             const double low = r - across;
             const double high = r + w + across;
             double floor = std::max(front(low + 1e-7), front(high - 1e-7));
-            for (const double m : mids) {
-                if (m > low && m < high) {
-                    floor = std::max(floor, front(m));
-                }
-            }
-            if (across > 1e-6) {
-                // Beside the insert, where that is left: a crest between those too.
-                for (const auto& [from, to] : {std::pair{low, r}, std::pair{r + w, high}}) {
-                    for (const double q : radii) {
-                        for (const double side : {q - 1e-7, q + 1e-7}) {
-                            if (side > from && side < to) {
-                                floor = std::max(floor, front(side));
-                            }
-                        }
+            for (const double q : radii) {
+                for (const double side : {q - 1e-7, q + 1e-7}) {
+                    if (side > low && side < high) {
+                        floor = std::max(floor, front(side));
                     }
                 }
-                floor = std::max({floor, front(r + 1e-7), front(r + w - 1e-7)});
             }
             floor = std::max(floor + p.stockToLeaveZ, zBack);
             if (floor >= std::max(zFeed, leftFront)) {

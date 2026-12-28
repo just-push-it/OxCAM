@@ -130,6 +130,9 @@ the GitHub release takes its notes from it, so every release needs its section b
   point with **Stock to leave** 0, a finish went 0.1 to 0.4 mm into the cone. The cut now ends where the
   nose touches both sides of it, with the nose on center, and leaves a small tip at the very bottom. A
   bore with a flat bottom wide enough for the nose cuts as before
+- **Fixed: face grooving cut the point off a ring in the groove's floor** (#623). Each plunge now stops
+  at the highest point under the insert, so the ring keeps its full height. More stock stays beside it,
+  where the square insert doesn't reach
 
 ### Stock
 
