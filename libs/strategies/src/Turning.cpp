@@ -2017,6 +2017,30 @@ void cutAgain(toolpath::Toolpath& tp, const Regions& stock, const tooling::Turni
     tp.moves.insert(tp.moves.end(), first.begin() + (there ? 1 : 0), first.end());
 }
 
+namespace {
+
+/// `body` (movedProfile) out to `front`, the part's: at its first diameter, for what Stock to leave
+/// along Z took off its front.
+Regions toFront(const Regions& body, double front, TurningSide side) {
+    constexpr double kOverlap = 1e-4;
+    const geom2d::Aabb2 bounds = boundsOf(body);
+    if (body.empty() || bounds.max.x() > front - 1e-9) {
+        return body;
+    }
+    const LoopSet loops = loopsOf(body);
+    const double z = bounds.max.x() - 1e-6;
+    const bool od = side == TurningSide::Outside;
+    const double first = od ? outerAt(loops, z) : innerAt(loops, z);
+    if (!std::isfinite(first) || first < kOverlap) {
+        return body; // on the axis
+    }
+    const Vec2 a(bounds.max.x() - kOverlap, od ? 0.0 : first);
+    const Vec2 b(front, od ? first : bounds.max.y());
+    return geom2d::unite(body, {{geom2d::Polyline::rectangle(a, b), {}}}, {1e-3});
+}
+
+} // namespace
+
 toolpath::Toolpath turnFinish(const TurnGeometry& g, const TurnFinishParams& p,
                               const Context& ctx) {
     if (p.awayFromChuck) {
@@ -2068,7 +2092,11 @@ toolpath::Toolpath turnFinish(const TurnGeometry& g, const TurnFinishParams& p,
                     fmt::format("the Z range from Z{:.3f} to Z{:.3f} holds none of the part",
                                 g.zSign * rangeFront, g.zSign * (zBack - offset)));
     }
-    const Regions body = movedProfile(g.part, p.side, 0.5 * p.stockToLeaveX, p.stockToLeaveZ);
+    Regions body = movedProfile(g.part, p.side, 0.5 * p.stockToLeaveX, p.stockToLeaveZ);
+    if (p.stockToLeaveZ < 0.0) {
+        // There is still metal in front of the moved profile (#619).
+        body = toFront(body, pb.max.x(), p.side);
+    }
     sayClosed(g, p.side, p.stockToLeaveZ, zBack - offset, rangeFront, p.limits, tp);
     std::vector<Vec2> centre =
         noseCentrePath(body, offset, shape.trailingAngle, zBack, p.side, shape.leadAngle);

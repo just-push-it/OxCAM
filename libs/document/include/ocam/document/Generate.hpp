@@ -351,7 +351,8 @@ HeightsArea heightsArea(const Document& doc, const Setup& setup, const Operation
 // 93: a turning finish In control goes round every corner its nose does not fit (#606, DL-0051)
 // 94: a turning finish, and roughing's pass along the profile, down a drill point to the axis end
 // with the nose against both sides of it (#611, DL-0051)
-inline constexpr int kToolpathRevision = 94;
+// 95: a turning finish under size along Z runs in from the part's own front (#619, DL-0149)
+inline constexpr int kToolpathRevision = 95;
 
 /// The containment (strategies::kBoundaryToolKey) of an operation that machined outside its
 /// machining boundary, which is no longer offered (#373): none chosen yet. Generation refuses it.

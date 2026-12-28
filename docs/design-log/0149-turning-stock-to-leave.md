@@ -42,6 +42,14 @@ region left it through its boundary, so the sweep of the boundary covers it.
   inside corner is over it. So for a negative value the last stretch, up to the back end or a blind
   bore's axis, counts as still to cut, as it did when the whole part was made smaller for this check.
 
+- A finish with a negative Z value runs in from the part's own front (#619). The value moves the profile's
+  front back, with metal still in front of it, and the pass used to start there: In computer the nose
+  went round that front corner, up to a nose radius too deep, and In control the front could stay
+  bigger. `toFront` carries the first diameter out to the part's front, so the pass and its Feed are
+  what they are at 0. Where a chamfer or a radius begins at the front, the nose leaves its own radius
+  in the corner between that diameter and the chamfer. Away from the chuck it is the end the pass
+  starts from. A Z front the user set is where the pass starts.
+
 Roughing, finishing with either compensation, and the simulation then work on that profile as if it
 were the part's, with no allowance of their own. With both values 0 it is the part's profile itself:
 those passes cut the same surface, though the stock an earlier operation left can change where they end. Grooves are found on the part, then each value is taken off the
@@ -65,6 +73,8 @@ cut as they did. Tapers, radii and corners do not, by the maintainer's decision.
 - **`TurningStockTest` "a finish under size done twice":** outside, in a bore and in a blind one.
 - **`TurningStockTest` "a groove the stock to leave closes":** named by roughing, finishing and grooving.
 - **`TurningStockTest` "a groove's floor and walls are left their own values":** outside and in the face.
+- **`TurningStockTest` "a finish under size along Z starts":** the simulated surface at the front, four
+  front shapes, both sides, compensations and directions, where the Feed is, and a Z front that is set.
 - **`LatheStockTest` "follows only what the nose reaches":** both compensations with pairs of negative
   values, past the nose radius too.
 - **`LatheStockTest` "formulas of earlier turning operations"** and `--check-operation-defaults`: earlier values.

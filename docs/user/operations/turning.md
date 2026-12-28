@@ -240,6 +240,9 @@ simulation shows.
 Over the whole profile the pass stops where the stock it starts from ends, such as at a hole drilled
 before it. With **Z back** set it runs to there.
 
+With a negative **Stock to leave (Z)**, the pass still starts from the part's front and runs in at the first
+diameter. With **Z front** set, it starts there.
+
 Down a drill point, a finish and roughing's **Profile pass** end where the nose touches both sides of the
 cone. That leaves a small tip at the very bottom: 0.07 mm high with a 0.4 mm nose on a 118° point.
 
