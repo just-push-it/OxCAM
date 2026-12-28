@@ -92,6 +92,14 @@ the GitHub release takes its notes from it, so every release needs its section b
   choose another start point or a smaller tool. Contours that were clear do not change
 - **With In computer, a large vertical lead no longer cuts a thin island under it** (#545). It is made
   smaller until it is clear, or left out, with the usual warning
+- **A vise in a second setup closes on what the first setup left** (#615). It closed on the block the
+  first setup started with, so its jaws were off the part by whatever had been machined away, and
+  collision checks and Avoid / trim used them there. Parallels now sit under the part too. With
+  **Jaw position** at **Manual** the opening stays as typed, with the first jaw against the part. The
+  3D view shows the stock of such a setup as the first setup left it, not as the first block. In
+  saved projects with such a setup the vise moves, and toolpaths that keep clear of it change once
+  they are regenerated. A WCS origin measured on that vise, or on a lathe's chuck holding what an
+  earlier setup left, now also follows when a formula or a pattern changes the earlier setup's cuts
 
 ### Turning
 

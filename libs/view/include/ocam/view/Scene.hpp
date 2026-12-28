@@ -14,6 +14,7 @@
 #include <ocam/document/Inspection.hpp>
 #include <ocam/document/Project.hpp>
 #include <ocam/document/Stock.hpp>
+#include <ocam/document/Workholding.hpp>
 #include <ocam/geom2d/Polyline.hpp>
 #include <ocam/machine/Machine.hpp>
 #include <ocam/sim/Compare.hpp>
@@ -229,8 +230,10 @@ public:
     /// Shows exactly these models (incremental: unchanged models are not re-displayed). True when
     /// the first model appeared in an empty scene (a view fits all then).
     bool setModels(const std::vector<SceneModel>& models);
-    /// Translucent stock overlay, or none.
-    void setStock(const std::optional<document::StockShape>& stock);
+    /// Translucent stock overlay, or none. `left`: what earlier setups left of it, drawn in its
+    /// place.
+    void setStock(const std::optional<document::StockShape>& stock,
+                  const std::optional<document::StockLeft>& left = std::nullopt);
     /// Whether the stock shows (View > Show Stock): off, the stock overlay and the stock models
     /// are not drawn, so they take no picks. The simulated stock is not affected.
     void setStockShown(bool on);
@@ -381,6 +384,7 @@ private:
     };
     std::map<Uuid, ShownToolpath> toolpaths_;
     occ::handle<AIS_InteractiveObject> stock_;
+    std::optional<document::StockLeft> stockLeft_; ///< What stock_ draws, when that is it.
     occ::handle<AIS_InteractiveObject> stockOutline_;
     occ::handle<AIS_InteractiveObject> wcs_;
     std::vector<occ::handle<AIS_InteractiveObject>> toolAxisPrs_; ///< Its arrow and label.

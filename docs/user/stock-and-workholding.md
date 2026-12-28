@@ -143,7 +143,8 @@ part for its second side this way: setup 2 takes setup 1's stock, with setup 1's
 holes already in it.
 
 The simulation and rest machining start from what the earlier setups cut. On a lathe, turning
-operations start from the outline the earlier setup left.
+operations start from the outline the earlier setup left. A vise closes on what the earlier setups
+left between its jaws, and the stock sits in it on the lowest face they left.
 
 **Workholding: same as source setup** keeps the source setup's workholding, jaws and fixtures
 exactly where they closed there: the stock, the part and the workholding stay one clamped unit.

@@ -251,7 +251,8 @@ To hide and show the selected model with a key, give **Show or Hide Model** one 
 
 **View > Show Stock** (++ctrl+shift+k++) shows the setup's stock. Off, no stock is drawn, and
 clicks reach the part inside a stock model. Hidden stock is still used to generate toolpaths and
-to simulate.
+to simulate. In a mill setup whose vise holds stock **From earlier setup**, the stock shows as the
+earlier setups left it.
 
 **View > In-Process Stock** (++ctrl+shift+p++) shows, in place of the initial stock, the stock as
 the selected operation leaves it, simulating the operations before it as needed. The project tree

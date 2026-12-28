@@ -183,6 +183,9 @@ private:
     void scheduleRefresh();
     void refresh();
     void refreshView();
+    /// The current setup's vise closes on what earlier setups left (DL-0150): works that out in the
+    /// background once their toolpaths are there, then draws the vise where it closes.
+    void closeViseOnCarriedStock();
     void updateTitle();
 
     void newProject();
@@ -404,6 +407,7 @@ private:
     std::map<Uuid, QPointer<ToolpathDataDialog>> toolpathData_;
     std::deque<ToolpathJob> jobs_;
     bool jobRunning_ = false;
+    bool closingVise_ = false; ///< closeViseOnCarriedStock is at work.
     ToolpathJob runningJob_;
     std::shared_ptr<CancelToken> jobCancel_;
 
