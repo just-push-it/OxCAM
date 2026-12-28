@@ -27,11 +27,15 @@ struct ProjectSceneOptions {
     /// The selected operation: its own tool axis shows, if it has an orientation.
     std::optional<Uuid> operation;
     bool workholdingPickable = false; ///< Workholding bodies take picks (a WCS origin on them).
+    /// Does not wait for the stock earlier setups left (document::shownWorkholdingPose).
+    bool onlyKeptStock = false;
 };
 
 struct ProjectScene {
     std::vector<SceneModel> models;
     std::optional<document::StockShape> stock;
+    /// Drawn in its place: what earlier setups left of it (document::shownStockLeft).
+    std::optional<document::StockLeft> stockLeft;
     std::optional<document::Frame> wcs; ///< The triad: the setup's WCS.
     /// The selected operation's own tool axis (operationSetup's WCS, #118): a frame to compute
     /// the toolpath in, shown as a tool axis (Scene::setToolAxis), never as a moved WCS.

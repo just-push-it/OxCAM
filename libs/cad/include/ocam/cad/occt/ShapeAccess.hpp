@@ -11,6 +11,8 @@
 #include "ocam/cad/SubShape.hpp"
 
 #include <TopoDS_Shape.hxx>
+#include <array>
+#include <cstdint>
 #include <span>
 #include <utility>
 
@@ -31,5 +33,12 @@ int subShapeIndex(const Model& model, const TopoDS_Shape& subShape);
 /// shape when nothing is left.
 TopoDS_Shape subShapesCompound(const Model& model,
                                std::span<const std::pair<SubShapeType, int>> subShapes);
+
+/// A triangle mesh (points with their normals, three indices a triangle) as a shape, for drawing
+/// it: one face of triangles, and an edge along each sharp edge (over about 37 degrees). Points in
+/// the same place count as one for the edges. A null shape without triangles.
+TopoDS_Shape meshShape(std::span<const std::array<float, 3>> points,
+                       std::span<const std::array<float, 3>> normals,
+                       std::span<const std::uint32_t> triangles);
 
 } // namespace ocam::cad
