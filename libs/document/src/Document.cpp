@@ -651,7 +651,9 @@ void Document::keepWcsOrigins(Project& next) {
     // On a lathe, stock from an earlier setup is what that setup left (DL-0044) and its chuck
     // closes on it: the earlier setups' operations, and the tools and sketches they cut with, are
     // inputs of such a setup too.
-    bool sameEarlierCuts = project_.tools == next.tools && project_.sketches == next.sketches;
+    // So are the names their formulas read: one gone leaves the operation's cut out.
+    bool sameEarlierCuts = project_.tools == next.tools && project_.sketches == next.sketches &&
+                           project_.variables == next.variables && project_.models == next.models;
     for (std::size_t i = 0; i < next.setups.size(); ++i) {
         Setup& s = next.setups[i];
         const bool sameSetup = i < project_.setups.size() && project_.setups[i].id == s.id;
@@ -806,6 +808,18 @@ void Document::settleFormulas(Project& next, const Project& baseline) {
 }
 
 bool Document::applyFormulasTo(Project& next, std::vector<ProjectFormulaProblem>* problems) {
+    // A WCS origin measured where earlier setups cut the stock follows their operations' values
+    // too.
+    std::vector<std::vector<Operation>> cuts;
+    std::optional<tooling::ToolLibrary> tools;
+    if (std::ranges::any_of(next.setups, [](const Setup& s) {
+            return s.originFrom && s.stock.kind == StockKind::FromSetup;
+        })) {
+        for (const Setup& s : next.setups) {
+            cuts.push_back(s.operations);
+        }
+        tools = next.tools;
+    }
     // Measured on the project being made, as keepWcsOrigins does.
     bool changed = false;
     std::swap(project_, next);
@@ -820,7 +834,10 @@ bool Document::applyFormulasTo(Project& next, std::vector<ProjectFormulaProblem>
         throw;
     }
     std::swap(project_, next);
-    return changed;
+    for (std::size_t i = 0; !changed && i < cuts.size(); ++i) {
+        changed = cuts[i] != next.setups[i].operations;
+    }
+    return changed || (tools && *tools != next.tools);
 }
 
 void Document::keepPlacementsInPlace(Project& next) {

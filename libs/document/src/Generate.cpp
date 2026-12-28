@@ -6334,6 +6334,20 @@ std::string toolpathInputKey(const Document& doc, const Setup& setup, const Oper
             addHolding(sources[k]->workholding->templateId);
             addHolding(sources[k]->workholding->jawSet);
         }
+        if (sources[k]->tailstock && sources[k]->tailstock->centre) {
+            if (const LatheFitting* centre = p.findFitting(*sources[k]->tailstock->centre);
+                centre && !subset.findFitting(centre->id)) {
+                subset.fittings.push_back(*centre);
+            }
+        }
+        // The rotary axes its tool orientations are checked against, as for the setup's own below.
+        if (std::ranges::any_of(sources[k]->operations,
+                                [](const Operation& o) { return o.orientation.has_value(); })) {
+            if (const machine::Machine* m = p.findMachine(sources[k]->machine);
+                m && !subset.findMachine(m->id)) {
+                subset.machines.push_back(*m);
+            }
+        }
         for (const Operation& o : sources[k]->operations) {
             if (const Sketch* sk = o.boundarySketch ? p.findSketch(*o.boundarySketch) : nullptr;
                 sk && !subset.findSketch(sk->id)) {
@@ -6359,7 +6373,8 @@ std::string toolpathInputKey(const Document& doc, const Setup& setup, const Oper
     // toolpaths do not depend on the placement.
     const auto& ops = subset.setups.back().operations;
     if (std::any_of(ops.begin(), ops.end(), [](const Operation& o) { return o.orientation; })) {
-        if (const machine::Machine* m = p.findMachine(setup.machine)) {
+        if (const machine::Machine* m = p.findMachine(setup.machine);
+            m && !subset.findMachine(m->id)) {
             subset.machines.push_back(*m);
         }
     } else {

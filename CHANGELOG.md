@@ -98,7 +98,8 @@ the GitHub release takes its notes from it, so every release needs its section b
   **Jaw position** at **Manual** the opening stays as typed, with the first jaw against the part. The
   3D view shows the stock of such a setup as the first setup left it, not as the first block. In
   saved projects with such a setup the vise moves, and toolpaths that keep clear of it change once
-  they are regenerated
+  they are regenerated. A WCS origin measured on that vise, or on a lathe's chuck holding what an
+  earlier setup left, now also follows when a formula or a pattern changes the earlier setup's cuts
 
 ### Turning
 

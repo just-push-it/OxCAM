@@ -355,3 +355,97 @@ TEST_CASE("working out what a vise closes on can be cancelled",
     CHECK(left->stock);
     CHECK_FALSE(shownStockLeft(f.doc, *f.doc.project().findSetup(f.first)));
 }
+
+TEST_CASE(
+    "whatever an earlier setup's cuts depend on reaches the toolpaths and the zero of the next",
+    "[document][workholding][carried-vise]") {
+    TurnedOver f;
+    machine::Machine own = *findMachineFor(f.doc.project(), f.setup());
+    own.id = "own";
+    LatheFitting centre;
+    centre.name = "Centre";
+    f.edit([&](Project& p) {
+        p.machines.push_back(own);
+        p.fittings.push_back(centre);
+        p.variables.push_back({"deep", "-25", ""});
+        Setup& s = *p.findSetup(f.first);
+        s.machine = own.id;
+        s.operations.back().formulas["heights.bottom"] = "#deep";
+        tooling::Holder holder;
+        holder.name = "Holder";
+        holder.profile = geom2d::Polyline::fromPoints({{0, 0}, {20, 0}, {20, 50}, {0, 50}}, false);
+        p.tools.holders.push_back(holder);
+        p.tools.tools.front().holderId = holder.id;
+        WcsOrigin on;
+        on.from = OriginFrom::FixtureBox;
+        on.box = {1, 0, 2};
+        p.findSetup(f.second)->originFrom = on;
+    });
+    CHECK_THAT(setupWorkholdingPose(f.doc, f.setup())->opening, WithinAbs(60.0, kNear));
+    struct Case {
+        const char* name;
+        std::function<void(Project&)> change;
+        double opening;
+    };
+    const auto sides = [&](Project& p) -> Operation& {
+        return p.findSetup(f.first)->operations.back();
+    };
+    const std::vector<Case> cases{
+        // 10 deep is less than the 12 the second setup's jaws hold: the block's width is left.
+        {"a height",
+         [&](Project& p) {
+             sides(p).formulas.clear();
+             sides(p).heights.bottom.offset = -10.0;
+         },
+         80.0},
+        {"a variable that is gone", [&](Project& p) { p.variables.clear(); }, 80.0},
+        {"a variable's value", [&](Project& p) { p.variables.front().value = "-10"; }, 80.0},
+        {"stock to leave", [&](Project& p) { sides(p).parameters["stock_to_leave_xy"] = 1.0; },
+         62.0},
+        {"the first setup's stock",
+         [&](Project& p) {
+             sides(p).enabled = false;
+             p.findSetup(f.first)->stock.offsetSide = 12.0;
+         },
+         84.0},
+        {"the tool", [&](Project& p) { p.tools.tools.front().stickout = 70.0; }, 60.0},
+        {"its holder",
+         [&](Project& p) {
+             p.tools.holders.front().profile =
+                 geom2d::Polyline::fromPoints({{0, 0}, {21, 0}, {21, 50}, {0, 50}}, false);
+         },
+         60.0},
+    };
+    for (const Case& c : cases) {
+        DYNAMIC_SECTION(c.name) {
+            const std::string before =
+                toolpathInputKey(f.doc, f.setup(), f.setup().operations.front());
+            f.edit(c.change);
+            CHECK(toolpathInputKey(f.doc, f.setup(), f.setup().operations.front()) != before);
+            CHECK_THAT(setupWorkholdingPose(f.doc, f.setup())->opening,
+                       WithinAbs(c.opening, kNear));
+            const auto measured = resolveWcsOrigin(f.doc, f.setup());
+            REQUIRE(measured);
+            CHECK_THAT((*measured - f.setup().wcs.origin).norm(), WithinAbs(0.0, kNear));
+        }
+    }
+    // What only refuses or trims an earlier toolpath: the key alone.
+    f.edit([&](Project& p) { p.findSetup(f.second)->originFrom.reset(); });
+    const auto changes = [&](const std::function<void(Project&)>& change) {
+        const std::string before = toolpathInputKey(f.doc, f.setup(), f.setup().operations.front());
+        f.edit(change);
+        return toolpathInputKey(f.doc, f.setup(), f.setup().operations.front()) != before;
+    };
+    SECTION("the machine a tilted operation runs on") {
+        f.edit([&](Project& p) { sides(p).orientation = ToolOrientation{}; });
+        CHECK(changes([](Project& p) { p.machines.front().axes.front().max += 10.0; }));
+    }
+    SECTION("the tailstock's centre") {
+        f.edit([&](Project& p) {
+            LatheTailstock t;
+            t.centre = p.fittings.front().id;
+            p.findSetup(f.first)->tailstock = t;
+        });
+        CHECK(changes([](Project& p) { p.fittings.front().sha256 = std::string(64, 'a'); }));
+    }
+}

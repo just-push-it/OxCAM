@@ -36,8 +36,10 @@ was, so it moves with the stock's side.
 **Kept and keyed.** The stock left is kept in the toolpath cache under the source setup's simulation
 key. A toolpath in such a setup depends on the earlier operations through its vise, so its key takes in
 their tools and holders, as for rest machining, and the sketches and workholdings their toolpaths
-stay in and keep clear of. A WCS origin measured on the vise is resolved again when an earlier
-operation or its pattern changes.
+stay in and keep clear of, the machine a tilted one is checked against and a tailstock's centre. A WCS
+origin measured on the vise is resolved again when an earlier operation, its pattern or a variable
+changes, also when a formula changed the operation's value. That goes for one measured on a lathe's
+chuck too.
 
 **In the window.** Cutting the stock can wait for toolpaths, so the 3D view and the setup page do not:
 they show the vise around the first block until a background job has it, then draw it again. The job,
