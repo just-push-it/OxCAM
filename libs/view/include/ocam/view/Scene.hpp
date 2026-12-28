@@ -59,6 +59,10 @@ struct SceneModel {
         cad::Model whole;
     };
     std::optional<Of> of;
+    /// A vise's jaw, drawn to tell it from the vise, its pocket and the background (#616): a
+    /// lighter fixture colour with dark edges, and these faces of it, its floors, in the fixture
+    /// colour. For a fixture without a colour of its own.
+    std::optional<std::vector<int>> jawFloors;
 };
 
 /// A toolpath in the scene.
@@ -311,6 +315,7 @@ public:
         bool stock = false;
         bool hidden = false;
         std::optional<SceneModel::Of> of;
+        std::optional<std::vector<int>> jawFloors;
     };
     /// A project model's face, edge or vertex as the model that draws it has it: the same, or on
     /// the shown solid of that model (SceneModel::of). shapeInProject is the other way round.
@@ -336,6 +341,8 @@ private:
     /// The part's colour: its own, or the "under transparent stock" one while the simulated
     /// stock is see-through.
     void applyModelColor();
+    /// The colours of a vise's jaw (SceneModel::jawFloors).
+    void colourJaw(const ShownModel& shown) const;
     /// Draws a shape's edges in Colors::lines, when set.
     void colourEdges(const occ::handle<AIS_Shape>& shape) const;
     /// While simulating, models show as the scene says; over an opaque stock a shown part is

@@ -42,6 +42,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <limits>
 #include <memory>
 #include <set>
 #include <utility>
@@ -67,6 +68,27 @@ enum class Source { None, Project, Library };
 constexpr int kSourceRole = Qt::UserRole;
 constexpr int kIdRole = Qt::UserRole + 1;
 constexpr int kOptionRole = Qt::UserRole + 2;
+
+/// The flat faces of a soft jaw that look up in the vise, below its highest one.
+std::vector<int> floorsBelowTop(const cad::Model& jaw, const Transform3& toVise) {
+    std::vector<std::pair<int, double>> up;
+    double top = -std::numeric_limits<double>::infinity();
+    for (int f = 1; f <= cad::subShapeCount(jaw, cad::SubShapeType::Face); ++f) {
+        const auto g = cad::subShapeGeometry(jaw, cad::SubShapeType::Face, f);
+        if (g.kind == cad::SubShapeGeometry::Kind::Plane &&
+            (toVise.linear() * g.direction).z() > 0.999) {
+            up.emplace_back(f, (toVise * g.point).z());
+            top = std::max(top, up.back().second);
+        }
+    }
+    std::vector<int> floors;
+    for (const auto& [face, height] : up) {
+        if (height < top - 1e-3) {
+            floors.push_back(face);
+        }
+    }
+    return floors;
+}
 
 QString kindText(const WorkholdingTemplate& t) {
     if (t.jawSet) {
@@ -678,6 +700,7 @@ void WorkholdingSetupDialog::updatePreview() {
                 {entry->id, *model, entry->placement.toParent(), false, pickingStops_});
         }
     }
+    const bool partDrawn = !models.empty();
     std::vector<OcctView::PickedShape> stops;
     if (pickingStops_ && s.workholding && s.workholding->softJaws) {
         for (const document::ShapeRef& r : s.workholding->softJaws->stops) {
@@ -726,6 +749,10 @@ void WorkholdingSetupDialog::updatePreview() {
                         models.push_back({body.id, *m, wcsToProject * body.toWcs, true, false,
                                           body.outOfReach ? std::optional<std::uint32_t>(0xD03A2Fu)
                                                           : std::nullopt});
+                        // Finished soft jaws on their own: with the part they stay darker than it.
+                        if (body.jawSide != 0 && !partDrawn) {
+                            models.back().jawFloors = floorsBelowTop(*m, body.toWcs);
+                        }
                     }
                 }
                 if (pose->outOfReach) {

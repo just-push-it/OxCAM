@@ -230,6 +230,9 @@ the GitHub release takes its notes from it, so every release needs its section b
   `setup.workholding`
 - **The setup's workholding window opens at the size and place you left it** (#593), and **Stock** and
   **Part** next to **Fit** hide them in its view, so the jaws' pockets can be seen
+- **Soft jaws are easy to see without the part** (#616). In the workholding window, with **Part** unticked,
+  the finished jaws are lighter than the vise and the background, with dark outlines, and the floor of the
+  pocket is darker than the jaw tops. With the part shown nothing changes
 - **An error while generating soft jaws can be closed right away** (#593). The progress window could stay
   open on top of the message, and had to be cancelled before OK worked. The same goes for importing machine
   and workholding parts, and for exporting setup sheets
