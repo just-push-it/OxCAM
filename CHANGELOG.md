@@ -130,6 +130,10 @@ the GitHub release takes its notes from it, so every release needs its section b
   point with **Stock to leave** 0, a finish went 0.1 to 0.4 mm into the cone. The cut now ends where the
   nose touches both sides of it, with the nose on center, and leaves a small tip at the very bottom. A
   bore with a flat bottom wide enough for the nose cuts as before
+- **Fixed: a hole drilled across into a bore made the bore's passes step in and out** (#626). The finish of a
+  20 mm bore with an 8 mm cross hole was 229 lines instead of 23, and up to 0.004 mm small in diameter at
+  the hole. A roughing pass could stop at the hole and leave the bore behind it for the next pass. A
+  straight bore is now cut as it is without the hole. A tapered bore keeps the small steps
 
 ### Stock
 

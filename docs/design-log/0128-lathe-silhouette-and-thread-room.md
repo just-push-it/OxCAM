@@ -47,6 +47,13 @@ surface, so it is where one of the faces sweeps turning about the axis. Per face
   growth is a chord of a circle about the axis: where a cross hole's wall meets a bore or the
   outside diameter. It is taken at that radius, not lowered or grown. Its sag would otherwise
   reach inside the bore, and the bore would be bored short of its size there.
+- A cross hole's wall that opens into a straight bore ends at the bore's radius (#626). The curve where they
+  meet runs across Z, so most of its triangles have no edge at one radius, and the lowering and growth above
+  put them 0.00225 mm inside the bore, in hundreds of steps that the passes followed. A face counts as
+  opening into a bore when its nearest corner is on a cylinder about the axis that is hollow. Its triangles
+  are held to that radius only where they pass it by no more than their errors (the lowering, the growth and
+  an edge's sag, 0.00425 mm in all): a flat in a D-shaped bore has its corners on the bore as well, and its
+  middle has to stay.
 
 All of it is one union (each piece counter-clockwise), and then the gaps closed off from outside
 (a hole across the axis) are filled, as before. A part that is round is still its one section.
@@ -87,6 +94,10 @@ None.
   bar on the axis turned three ways and a 55 AF hex reach their corners (14.142, 31.754) and no
   more than the tolerance past them; the bar's profile is its rectangle; a bar with cross holes
   keeps its diameter and its bolt circle's holes leave it exact (no point past it).
+- `SectionFeatureTest` "a cross hole into a bore leaves the bore's outline as it is without it (#626)": 3, 8 and
+  12 mm holes into a straight bore, the outside diameter, a tapered bore, and a flat in the bore.
+- `LatheStockTest` "a bore with a cross hole is turned as it is without the hole (#626)": roughing and
+  finishing, in the computer and in the control, move for move.
 - `LatheHoleTest` "a part that is not round keeps what stands out between any planes (#386)": a
   stud at 40° between the old planes is in the profile, and roughing and finishing leave it.
 - `LatheHoleTest` "a turned thread longer than its room warns, and cuts a gouge (#390)": an
@@ -98,6 +109,7 @@ None.
 
 ## Known limitations
 
+- A cross hole into a tapered or curved bore still leaves steps of up to about 0.002 mm in the bore's outline.
 - A face's triangles cost time on a large part with many curved faces that are not round about
   the axis; a part with many partial faces of revolution takes a section for each.
 - A curved face that is not round about the axis is taken from its facets: away from the axis its
