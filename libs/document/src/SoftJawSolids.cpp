@@ -1519,6 +1519,9 @@ std::optional<Regions> relievedAsSet(const Regions& pocket, const SoftJawCut& ja
                 }
             }
         }
+        if (size != jaw.relief && std::ranges::none_of(take, std::identity())) {
+            continue; // no corner of this pocket has it
+        }
         if (!all && size == jaw.relief) {
             // It does not fit everywhere: only corners with their own size may be short of it.
             std::vector<Vec2> known;

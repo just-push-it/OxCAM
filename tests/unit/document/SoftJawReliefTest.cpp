@@ -283,7 +283,6 @@ TEST_CASE("a relief where a stop's wall ends beside a cleared one has the corner
     const int stop = faceOf(part, Vec3(-11, 7, 0));
     const int behind = faceOf(part, Vec3(5, 8, 0));
     const int corner = edgeAt(part, -12, 9);
-    const Vec2 at(-8.8, 14);
     SoftJawBlanks in = between(part);
     in.stops = {stop};
     const auto found = [&] {
@@ -301,25 +300,30 @@ TEST_CASE("a relief where a stop's wall ends beside a cleared one has the corner
     CHECK(walls == std::vector<int>{std::min(stop, behind), std::max(stop, behind)});
     CHECK(found().jaw == 0U);
     CHECK(found().size == 3.0);
-    const auto plain = cut(in, clearance, 3.0);
+    // The step is only as high as the clearance: into both walls next to nothing is cut there.
+    const double plain = cut(in, clearance, 3.0)[0].info().volume;
     for (const double size : {0.0, 2.0, 5.0}) {
         CAPTURE(size);
         in.reliefs = {{T::Edge, corner, size, 0}};
         CHECK(found().changed);
         CHECK(found().size == size);
-        const auto own = cut(in, clearance, 3.0);
-        CHECK((own[0].info().volume > plain[0].info().volume) == (size < 3.0));
-        CHECK(std::abs(own[0].info().volume - plain[0].info().volume) > 1.0);
-        CHECK(overlap(own[0], cad::boxSolid({at.x() - 6, at.y() - 6, -7}, {12, 12, 8})) -
-                  overlap(plain[0], cad::boxSolid({at.x() - 6, at.y() - 6, -7}, {12, 12, 8})) ==
-              Approx(own[0].info().volume - plain[0].info().volume).margin(1e-3));
+        const double own = cut(in, clearance, 3.0)[0].info().volume;
+        CHECK(own == Approx(plain).margin(1.0));
+        CHECK((size > 0.0 || own > plain));
     }
-    for (const int into : {stop, behind}) {
-        CAPTURE(into);
-        in.reliefs = {{T::Edge, corner, 3.0, into}};
-        CHECK(found().into == into);
-        CHECK(cut(in, clearance, 3.0)[0].info().volume < cut(in, clearance, 0.0)[0].info().volume);
+    // Into the one that is cleared it goes into the jaw, more with a larger cutter.
+    double last = plain;
+    for (const double size : {3.0, 5.0}) {
+        CAPTURE(size);
+        in.reliefs = {{T::Edge, corner, size, behind}};
+        CHECK(found().into == behind);
+        const double own = cut(in, clearance, 3.0)[0].info().volume;
+        CHECK(own < last - 1.0);
+        last = own;
     }
+    in.reliefs = {{T::Edge, corner, 3.0, stop}};
+    CHECK(found().into == stop);
+    CHECK(cut(in, clearance, 3.0)[0].info().volume <= plain + 1.0);
 }
 
 TEST_CASE("a corner of the soft jaws is relieved into one wall", "[document][softjaws][reliefs]") {
