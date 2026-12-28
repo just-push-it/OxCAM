@@ -200,6 +200,11 @@ WorkholdingSetupDialog::WorkholdingSetupDialog(const document::Document& doc, co
     partShown_->setChecked(settings.value(QStringLiteral("workholdingSetupPart"), true).toBool());
     fitRow->addWidget(stockShown_);
     fitRow->addWidget(partShown_);
+    holdingShown_ = new QCheckBox(tr("Workholding"));
+    holdingShown_->setObjectName(QStringLiteral("workholdingSetupHolding"));
+    holdingShown_->setChecked(
+        settings.value(QStringLiteral("workholdingSetupHolding"), true).toBool());
+    fitRow->addWidget(holdingShown_);
     viewLayout->addLayout(fitRow);
     summary_ = new QLabel;
     summary_->setObjectName(QStringLiteral("workholdingSetupSummary"));
@@ -248,6 +253,7 @@ WorkholdingSetupDialog::WorkholdingSetupDialog(const document::Document& doc, co
     connect(copies_, &QTreeWidget::itemSelectionChanged, this,
             &WorkholdingSetupDialog::copySelected);
     connect(fit, &QPushButton::clicked, this, [this] { preview_->fitAll(); });
+    connect(holdingShown_, &QCheckBox::toggled, this, [this] { updatePreview(); });
     connect(stockShown_, &QCheckBox::toggled, this, [this] { updatePreview(); });
     connect(partShown_, &QCheckBox::toggled, this, [this] { updatePreview(); });
     connect(preview_, &OcctView::selectionChanged, this, [this] { stopClicked(); });
@@ -297,6 +303,7 @@ void WorkholdingSetupDialog::done(int result) {
     settings.setValue(QStringLiteral("workholdingSetupGeometry"), saveGeometry());
     settings.setValue(QStringLiteral("workholdingSetupStock"), stockShown_->isChecked());
     settings.setValue(QStringLiteral("workholdingSetupPart"), partShown_->isChecked());
+    settings.setValue(QStringLiteral("workholdingSetupHolding"), holdingShown_->isChecked());
     QDialog::done(result);
 }
 
@@ -742,7 +749,8 @@ void WorkholdingSetupDialog::updatePreview() {
                                         [&](const auto* j) { return j && j->id == body.id; }));
                 };
                 for (const document::PosedPart& body : pose->parts) {
-                    if (!body.shown || (pickingStops_ && isJaw(body))) {
+                    if (!body.shown || !holdingShown_->isChecked() ||
+                        (pickingStops_ && isJaw(body))) {
                         continue;
                     }
                     if (const cad::Model* m = document::posedPartModel(doc_, body)) {

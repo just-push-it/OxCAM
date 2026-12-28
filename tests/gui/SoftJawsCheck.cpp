@@ -752,8 +752,8 @@ int checkSoftJaws(MainWindow& window, const std::filesystem::path& out) {
     check(saysFailureAlone(window, false), "and one before it stays alone");
 
     // Its size, and what its view shows, are as they were left (#593).
-    for (const char* key :
-         {"workholdingSetupGeometry", "workholdingSetupStock", "workholdingSetupPart"}) {
+    for (const char* key : {"workholdingSetupGeometry", "workholdingSetupStock",
+                            "workholdingSetupPart", "workholdingSetupHolding"}) {
         QSettings().remove(QString::fromLatin1(key)); // of an earlier run
     }
     dialog = main.setUpWorkholding(setupId);
@@ -766,6 +766,14 @@ int checkSoftJaws(MainWindow& window, const std::filesystem::path& out) {
         return tick("workholdingSetupStock")->isChecked() == stock &&
                tick("workholdingSetupPart")->isChecked() == model &&
                view.drawsStockOverlay() == stock && view.drawsModel(part) == model;
+    };
+    const auto noneDrawn = [&] {
+        const doc::Document& edited = dialog->edited();
+        test::OcctViewProbe view(WorkholdingSetupDialogProbe(*dialog).preview());
+        const auto pose =
+            doc::shownWorkholdingPose(edited, *edited.project().findSetup(dialog->setupId()));
+        return std::ranges::none_of(pose->parts,
+                                    [&](const doc::PosedPart& p) { return view.drawsModel(p.id); });
     };
     check(tick("workholdingSetupStock") && tick("workholdingSetupPart") && viewShows(true, true),
           "the stock and the part are shown at first");
@@ -780,6 +788,18 @@ int checkSoftJaws(MainWindow& window, const std::filesystem::path& out) {
     settle();
     check(viewShows(false, false) && drawn() == whole, "without the part");
     check(jawsDrawnApart(true), "the jaws and their floors are drawn apart from the vise");
+    check(tick("workholdingSetupHolding")->isChecked(), "the workholding is shown at first");
+    tick("workholdingSetupHolding")->click();
+    settle();
+    check(viewShows(false, false) && noneDrawn(), "without the workholding");
+    dialog->reject();
+    dialog = main.setUpWorkholding(setupId);
+    settle();
+    check(!tick("workholdingSetupHolding")->isChecked() && noneDrawn(),
+          "opened again: still without it");
+    tick("workholdingSetupHolding")->click();
+    settle();
+    check(drawn() == whole && jawsDrawnApart(true), "and back");
     dialog->reject();
     dialog = main.setUpWorkholding(setupId);
     settle();
