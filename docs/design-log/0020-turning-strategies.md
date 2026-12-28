@@ -76,6 +76,19 @@ front to the back.
 | **Thread** | ISO depth 0.6134 P by default, degressive radial infeed (depth · √(k/n)), spring passes, a run-up of 3 P in air, and constant rpm. Each pass is a spindle-synchronized `Move::pitch` move (posted as G32). |
 | **Part off** | The insert's right face cuts the part's back face. It plunges past the axis, with the preset's part-off end feed over the last `slow_distance` (DL-0054) and optional pecks. |
 
+**Finish's spring pass (#607, amended 2026-12-26).** Off by default. It appends the finish's own moves
+once more, so points, feeds, leads and G41/G42 are the first pass's; it is not worked out from the
+stock left, which a second Finish operation is, and which can end that one at an inside corner.
+
+- *Between the passes* the tool takes the finish's own way out, then goes straight back to where the
+  finish begins. It goes by the start point only where the insert would meet stock on that line that the
+  first pass has left: the stock less all that the insert went through (`sweptBy`), In control where
+  `noseByControl` takes it.
+- *Several passes,* between an Outer and an Inner limit, are run as a set twice: each stretch then has
+  the passes beside it finished before it is cut again.
+- *Simulating In control:* `latheCutPath` works out the single pass and repeats it. Its corrections at the
+  start and the end are for one pass.
+
 **Roughing levels in detail.** Each level's pass runs from the front towards −Z until the nose
 reaches C. A level exactly on the allowance is kept by testing just off the boundary. Material in
 front of the part's front face is left to facing. Levels with no material between them and the
@@ -146,6 +159,11 @@ always carry the field, so only those files are filled in.
 
 ## Correctness and tests
 
+- **`TurningStockTest` "a finish's spring pass repeats its moves":** outside, in a bore and in a blind one,
+  both directions, both compensations, with and without limits: the second pass's feed moves equal the
+  first's, and the way back meets no stock. Two more have a disc of stock in front of the part, which
+  the tool goes round, and a bore whose front was not faced, where it goes straight back. `LatheStockTest` "nose compensation in the control" has the
+  posted and the simulated passes.
 - **Insert outlines (`tests/unit/tooling`):** the nose touches the tip box, the outline is
   counter-clockwise, ID tools are mirrored, and the groove width is right.
 - **Axial profile (`tests/unit/cad`):** the shaft's half profile has the right area and bounds.

@@ -1086,8 +1086,10 @@ std::vector<StrategyInfo> buildStrategies() {
                     "Level passes along the spindle axis, or radial ones stepping along it: for "
                     "parts wider than they are long"),
              choice("direction", "Direction", kTurnDirections, "towards_chuck", kTurnDirection),
-             length("stock_to_leave", "Stock to leave", 0.3, 0.0, 10.0,
-                    "Material left on the profile for the finishing operation"),
+             length("stock_to_leave_x", "Stock to leave (Ø)", 0.6, 0.0, 20.0,
+                    "Material left on the diameters for the finishing operation"),
+             length("stock_to_leave_z", "Stock to leave (Z)", 0.3, 0.0, 10.0,
+                    "Material left on the faces for the finishing operation"),
              length("retract", "Pull-off", 0.5, 0.0, 10.0,
                     "Distance the tool pulls off at 45° after each pass"),
              length("back_limit", "Past back end", 0.0, 0.0, 100.0,
@@ -1104,8 +1106,10 @@ std::vector<StrategyInfo> buildStrategies() {
     // Soft jaws bored to fit (DL-0069): what and where come from the setup's jaws, so the jaws
     // and the operation cannot disagree.
     turning("turn_soft_jaws", "Turning: bore soft jaws",
-            {length("stock_to_leave", "Stock to leave", 0.0, 0.0, 10.0,
-                    "Material left on the jaws' bore (or step) for a later pass"),
+            {length("stock_to_leave_x", "Stock to leave (Ø)", 0.0, 0.0, 20.0,
+                    "Material left on the diameter of the jaws' bore (or step) for a later pass"),
+             length("stock_to_leave_z", "Stock to leave (Z)", 0.0, 0.0, 10.0,
+                    "Material left on its floor for a later pass"),
              length("retract", "Pull-off", 0.5, 0.0, 10.0,
                     "Distance the tool pulls off at 45° after each pass"),
              {"profile_pass",
@@ -1126,8 +1130,12 @@ std::vector<StrategyInfo> buildStrategies() {
                     "set on the machine; the control needs the tool's nose radius and tip "
                     "orientation on its offset page"),
              choice("direction", "Direction", kTurnDirections, "towards_chuck", kTurnDirection),
-             length("stock_to_leave", "Stock to leave", 0.0, -1.0, 10.0,
-                    "Material left on the profile; negative cuts under it"),
+             length("stock_to_leave_x", "Stock to leave (Ø)", 0.0, -2.0, 20.0,
+                    "Material left on the diameters; negative cuts under them"),
+             length("stock_to_leave_z", "Stock to leave (Z)", 0.0, -1.0, 10.0,
+                    "Material left on the faces; negative cuts under them"),
+             flag("spring_pass", "Spring pass", false,
+                  "Repeat the final pass at full depth to clean up what tool deflection left"),
              length("back_limit", "Past back end", 0.0, 0.0, 100.0,
                     "How far beyond the part's back end the pass may run")});
     turning("turn_groove", "Turning: groove",
@@ -1136,8 +1144,10 @@ std::vector<StrategyInfo> buildStrategies() {
                     "outside",
                     "Grooves in the outside diameter, in a bore, or in a front face, plunging "
                     "along Z"),
-             length("stock_to_leave", "Stock to leave", 0.0, 0.0, 10.0,
-                    "Material left on the groove's walls and floor"),
+             length("stock_to_leave_x", "Stock to leave (Ø)", 0.0, 0.0, 20.0,
+                    "Material left on the diameter: the groove's floor, or a face groove's walls"),
+             length("stock_to_leave_z", "Stock to leave (Z)", 0.0, 0.0, 10.0,
+                    "Material left along Z: the groove's walls, or a face groove's floor"),
              fromTool(length("plunge_step", "Plunge step", 0.0, 0.01, 100.0,
                              "Sideways step between plunges, at most the insert width; while "
                              "not set, 80% of it"),

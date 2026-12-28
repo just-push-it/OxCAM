@@ -5205,6 +5205,24 @@ toolpath::Toolpath latheCutPath(const Document& doc, const Setup& setup, const O
     if (path.compensation == toolpath::Compensation::None) {
         return path;
     }
+    const strategies::ParamReader r(*strategies::findStrategy(op.type), op.parameters);
+    if (op.type == "turn_finish" && r.flag("spring_pass")) {
+        // Both passes go where the finish goes without it, with the same way back between them.
+        Operation single = op;
+        single.parameters["spring_pass"] = false;
+        const toolpath::Toolpath once = generateToolpath(doc, setup, single, cancel, progress);
+        toolpath::Toolpath cut = latheCutPath(doc, setup, single, once, cancel, progress);
+        const std::vector<toolpath::Move> pass = cut.moves;
+        const std::size_t back = once.moves.empty() ? 0 : once.moves.size() - 1;
+        if (!pass.empty() && back < path.moves.size() &&
+            (path.moves[back].end - path.start).norm() > 1e-9) {
+            cut.moves.pop_back(); // not by the start point
+        }
+        const bool there =
+            !cut.moves.empty() && (cut.moves.back().end - pass.front().end).norm() < 1e-9;
+        cut.moves.insert(cut.moves.end(), pass.begin() + (there ? 1 : 0), pass.end());
+        return cut;
+    }
     Operation asCut = op;
     asCut.parameters["compensation"] = "computer";
     const auto inComputer = [&] {
@@ -5212,7 +5230,6 @@ toolpath::Toolpath latheCutPath(const Document& doc, const Setup& setup, const O
     };
     // A pass from a Z the user set starts as the program has it: the two may come on to an edge
     // there differently (DL-0051).
-    const strategies::ParamReader r(*strategies::findStrategy(op.type), op.parameters);
     const std::string start = r.choice("direction") == "away_from_chuck" ? "z_back" : "z_front";
     const tooling::Tool* tool = op.toolId ? doc.project().tools.findTool(*op.toolId) : nullptr;
     if (!tool) {

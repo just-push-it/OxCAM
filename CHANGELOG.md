@@ -8,6 +8,15 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### Toolpath Changes
 
+- **Stock to leave on a lathe has two values: Stock to leave (Ø) and Stock to leave (Z)** (#605), in
+  Rough, Finish, Groove and Bore soft jaws. The first is on the diameter: 0.6 leaves a 20 mm shaft at
+  20.6 mm. The second is along Z, for faces and shoulders. The whole profile moves by the two, as with U
+  and W on a G71, so with 1.0 and 0.1 a 45° taper ends up 1.2 mm bigger in diameter. Saved projects and
+  operation defaults get the same amounts, with the diameter's doubled (0.3 becomes 0.6 and 0.3), formulas
+  included. Diameters and faces cut as before. Tapers, radii and corners cut a little differently, because
+  the allowance used to be measured square to the surface; they change when you regenerate them. A script
+  that sets `stock_to_leave` on one of these operations has to set `stock_to_leave_x` and
+  `stock_to_leave_z`. **Face** keeps its one value, along Z
 - **One 2D pocket cuts pockets of different depths** (#510). Pick all their floors and each pocket
   is cut to its own floor, one after another. It refused floors at different heights, so every
   depth needed an operation of its own. A stepped pocket is cleared over its whole opening down to
@@ -103,6 +112,11 @@ the GitHub release takes its notes from it, so every release needs its section b
 - **A warning where the tool rapids through stock that is left** (#449). Roughing, finishing, inside
   grooves and threads say so when a bar still sticks out in front of the part where they come in, or a
   bore is narrower than the **Clearance**. The moves are the same as before
+- **Fixed: a turning finish set to In control could cut too deep in a corner or on a smooth surface**
+  (#606). A corner with a wall lower than the nose is tall stayed sharp at a few exact wall heights, and
+  the nose went up to 0.13 mm too deep there with a 0.8 mm nose. With a negative **Stock to leave**, a
+  surface with steps of about 2 microns in the model was cut up to 0.4 mm too deep. The nose now stays
+  within about 0.01 mm in both cases. Other finishes keep their program
 - **Fixed: a turning finish set to In control could cut into the part at its end** (#586). It happened
   when the lead-out to the **Feed** diameter is shorter than the nose radius, or the last move is, as
   with an **Outer limit** just above a diameter. `G40` is now on the lead-out there, which still ends
@@ -110,6 +124,8 @@ the GitHub release takes its notes from it, so every release needs its section b
 - **Fixed: a turning finish set to In computer did not go under size by more than the nose radius** (#600).
   With a 0.4 mm nose and a **Stock to leave** of -1 mm it stopped at -0.4 mm, without a warning. It now
   cuts the value you set. The simulation of an In control finish shows it too
+- **Turning Finish has a Spring pass** (#607). It runs the whole finish a second time at the same points,
+  feed and speed, for what deflection left. It is off by default, and finishes without it cut as before
 - **Fixed: a turning finish or rough down to a drill point cut too deep at the center** (#611). On a 118°
   point with **Stock to leave** 0, a finish went 0.1 to 0.4 mm into the cone. The cut now ends where the
   nose touches both sides of it, with the nose on center, and leaves a small tip at the very bottom. A
