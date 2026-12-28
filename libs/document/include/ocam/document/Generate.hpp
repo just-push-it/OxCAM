@@ -354,7 +354,9 @@ HeightsArea heightsArea(const Document& doc, const Setup& setup, const Operation
 // 95: a vise on a mill closes on what the earlier setups left between its jaws, not on the block
 // they started from, and toolpaths keep clear of it there (#615, DL-0150)
 // 96: a face groove keeps the tip of a ring in its floor (#623, DL-0048)
-inline constexpr int kToolpathRevision = 96;
+// 97: a turning finish, and roughing's profile pass, go straight on behind the part's back end
+// (#621, DL-0134)
+inline constexpr int kToolpathRevision = 97;
 
 /// The containment (strategies::kBoundaryToolKey) of an operation that machined outside its
 /// machining boundary, which is no longer offered (#373): none chosen yet. Generation refuses it.

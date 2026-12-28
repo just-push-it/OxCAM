@@ -455,6 +455,95 @@ TEST_CASE("roughing past the back end makes the same passes longer (#531)",
     }
 }
 
+TEST_CASE("finishing past the back end goes straight on behind the part (#621)",
+          "[sim][lathe][turning]") {
+    using namespace strategies;
+    using tooling::TurningSide;
+    constexpr double kBack = -30.0;
+    constexpr double kPast = 5.0;
+    const bool inside = GENERATE(false, true);
+    const double chamfer = GENERATE(0.0, 1.5); // at the back end
+    const bool range = GENERATE(false, true);  // a Z back behind the part instead of Past back end
+    const bool away = GENERATE(false, true);
+    const char* insert = GENERATE("C", "V");
+    // Ø40 outside or an Ø100 bore, 60 mm of bar with 1 mm on the radius to take off.
+    const double way = inside ? -1.0 : 1.0;
+    const double far = inside ? 70.0 : 0.0;
+    const double radius = inside ? 50.0 : 20.0;
+    const double atBack = radius - way * chamfer;
+    std::vector<Vec2> outline{Vec2(kBack, far), Vec2(0, far), Vec2(0, radius)};
+    if (chamfer > 0.0) {
+        outline.emplace_back(kBack + chamfer, radius);
+    }
+    outline.emplace_back(kBack, atBack);
+    TurnGeometry g;
+    g.part = {{Polyline::fromPoints(outline, true), {}}};
+    if (!g.part[0].outer.isCounterClockwise()) {
+        std::reverse(outline.begin(), outline.end());
+        g.part = {{Polyline::fromPoints(outline, true), {}}};
+    }
+    g.stock = inside ? rect(-60, 0, 49, 70) : rect(-60, 0, 0, 21);
+    if (away) {
+        for (Regions* r : {&g.part, &g.stock}) {
+            (*r)[0].outer = tooling::mirroredInZ((*r)[0].outer);
+        }
+    }
+    const double sign = away ? -1.0 : 1.0;
+    INFO((inside ? "bore" : "outside")
+         << ", chamfer " << chamfer << (range ? ", Z back" : ", Past back end")
+         << (away ? ", away" : "") << ", insert " << insert);
+    Bench b{plainInsert(0.4)};
+    b.tool.insert.shape = insert;
+
+    // Behind the part the tip stays on the back end's own radius, all the way to the new end.
+    const auto check = [&](const toolpath::Toolpath& tp) {
+        double end = 0.0, deepest = 1e9;
+        for (const toolpath::Move& m : tipPath(tp, b.tool).moves) {
+            const double z = sign * m.end.z();
+            if (m.feedClass != toolpath::FeedClass::Cut) {
+                continue;
+            }
+            end = std::min(end, z);
+            if (z < kBack) {
+                deepest = std::min(deepest, way * (m.end.x() - atBack));
+            }
+        }
+        // A finish goes on by its nose radius, 0.4.
+        CHECK(end < kBack - kPast + 1e-3);
+        CHECK(end > kBack - kPast - 0.4 - 1e-3);
+        CHECK(deepest > -2e-3);
+        LatheStock stock(g.stock);
+        const std::vector<Collision> rapids = cut(stock, b.tool, tipPath(tp, b.tool));
+        // Backing out of a bore chamfered at its back end it meets the bar left behind the part,
+        // with or without this.
+        if (!inside || chamfer == 0.0) {
+            CHECK(rapids.empty());
+        }
+        CHECK(geom2d::totalArea(geom2d::subtract(g.part, stock.profile(), {1e-4})) < 1e-2);
+    };
+    const auto past = [&](auto& p) {
+        p.side = inside ? TurningSide::Inside : TurningSide::Outside;
+        p.awayFromChuck = away;
+        if (range) {
+            p.zRange.emplace();
+            (away ? p.zRange->front : p.zRange->back) = sign * (kBack - kPast);
+        } else {
+            p.backLimit = kPast;
+        }
+    };
+    for (const bool inControl : {false, true}) {
+        INFO("in control " << inControl);
+        TurnFinishParams finish;
+        finish.inControl = inControl;
+        past(finish);
+        check(turnFinish(g, finish, b.context()));
+    }
+    TurnRoughParams rough;
+    rough.profilePass = true;
+    past(rough);
+    check(turnRough(g, rough, b.context()));
+}
+
 TEST_CASE("stock to leave moves the whole profile by its diameter and Z values (#605)",
           "[sim][lathe][turning]") {
     using namespace strategies;

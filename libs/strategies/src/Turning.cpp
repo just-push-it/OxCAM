@@ -597,6 +597,32 @@ Regions beyondEnvelope(const Regions& part, TurningSide side, double zBack, doub
     return {{std::move(outline), {}}};
 }
 
+/// `body` going on behind its back end `partBack` at the diameter it has there, for a pass whose
+/// nose centre (In control: the program) runs to `zEnd` behind it: that goes straight on, not down
+/// the back face.
+Regions onBehind(const Regions& body, TurningSide side, double partBack, double zEnd, double rn) {
+    constexpr double overlap = 1e-4;
+    if (body.empty() || zEnd >= partBack - 1e-9) {
+        return body;
+    }
+    const geom2d::Aabb2 bounds = boundsOf(body);
+    const LoopSet loops = loopsOf(body);
+    const bool od = side == TurningSide::Outside;
+    const double radius =
+        od ? outerAt(loops, bounds.min.x() + 1e-6) : innerAt(loops, bounds.min.x() + 1e-6);
+    if (!std::isfinite(radius) || radius < overlap) {
+        return body; // a blind bore: there is none behind its bottom
+    }
+    // Well past the end, for passes worked out further than they run.
+    const double far = zEnd - 10.0 * std::max(1.0, rn);
+    return geom2d::unite(
+        body,
+        {{geom2d::Polyline::rectangle(Vec2(far, od ? 0.0 : radius),
+                                      Vec2(bounds.min.x() + overlap, od ? radius : bounds.max.y())),
+          {}}},
+        {1e-3});
+}
+
 /// What a nose of radius `rn` sweeps with its centre on `centre` (from the front back) and anywhere
 /// on the open side of it: above it outside, towards the axis inside. `top` lies above everything.
 Regions noseReach(const std::vector<Vec2>& centre, double rn, bool od, double top) {
@@ -1905,7 +1931,7 @@ toolpath::Toolpath turnRough(const TurnGeometry& g, const TurnRoughParams& p, co
     // depth of cut thick) so the finish pass meets a uniform allowance.
     if (p.profilePass) {
         std::vector<Vec2> centre =
-            noseCentrePath(body, rn, shape.trailingAngle,
+            noseCentrePath(onBehind(body, p.side, pb.min.x(), zBack, rn), rn, shape.trailingAngle,
                            od ? std::max(zBack, g.backStop + rn) : zBack, p.side, shape.leadAngle);
         std::erase_if(centre, [](const Vec2& q) { return !std::isfinite(q.y()) || q.y() < -1e6; });
         // A Z back is the user's: the pass runs to it whatever stock is there. The full part stops
@@ -2068,7 +2094,9 @@ toolpath::Toolpath turnFinish(const TurnGeometry& g, const TurnFinishParams& p,
                     fmt::format("the Z range from Z{:.3f} to Z{:.3f} holds none of the part",
                                 g.zSign * rangeFront, g.zSign * (zBack - offset)));
     }
-    const Regions body = movedProfile(g.part, p.side, 0.5 * p.stockToLeaveX, p.stockToLeaveZ);
+    const Regions body =
+        onBehind(movedProfile(g.part, p.side, 0.5 * p.stockToLeaveX, p.stockToLeaveZ), p.side,
+                 pb.min.x(), zBack, rn);
     sayClosed(g, p.side, p.stockToLeaveZ, zBack - offset, rangeFront, p.limits, tp);
     std::vector<Vec2> centre =
         noseCentrePath(body, offset, shape.trailingAngle, zBack, p.side, shape.leadAngle);

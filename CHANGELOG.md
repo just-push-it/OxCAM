@@ -103,6 +103,10 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### Turning
 
+- **Fixed: a turning finish dived into the bar behind the part with Past back end above 0** (#621). It
+  followed the part's back face down as steeply as the insert allows. It now goes straight on at the back
+  end's diameter, and so does roughing's profile pass, outside, in bores and with a **Z back** behind the
+  part. The part is cut as before
 - **Turning operations have a Heights tab** (#449). Set the diameter the tool rapids to
   (**Clearance**) and where it starts feeding (**Feed**), measured from the stock, the part, the stock
   earlier operations left, or as a value. **Outer limit** and **Inner limit** set the largest and
