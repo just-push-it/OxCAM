@@ -215,8 +215,11 @@ bool roundAboutZ(const BRepAdaptor_Surface& s) {
 /// the face). An edge whose corners are at one radius and that
 /// comes no nearer the axis than `grow` is a chord of a circle about the axis (where a face
 /// meets a bore or a diameter), and is taken on that circle, not lowered or grown: its sag
-/// would leave the bore or the diameter wavy. Empty for a facet square to the axis.
-std::vector<Vec2> sweptTriangle(std::array<gp_Pnt, 3> p, double tolerance, double grow) {
+/// would leave the bore or the diameter wavy. `bore`: the radius of the bore the facet's face opens
+/// into, or 0. What reaches into it by no more than the facets' errors ends at it (#626). Empty for
+/// a facet square to the axis.
+std::vector<Vec2> sweptTriangle(std::array<gp_Pnt, 3> p, double tolerance, double grow,
+                                double bore) {
     std::sort(p.begin(), p.end(), [](const gp_Pnt& a, const gp_Pnt& b) { return a.Z() < b.Z(); });
     const double z0 = p[0].Z(), z1 = p[1].Z(), z2 = p[2].Z();
     if (z2 - z0 < 1e-9) {
@@ -245,6 +248,7 @@ std::vector<Vec2> sweptTriangle(std::array<gp_Pnt, 3> p, double tolerance, doubl
         return chord >= 0.0 && q.norm() > 0.0 ? Vec2(q * (chord / q.norm())) : q;
     };
     const double lower = 0.25 * tolerance;
+    const double errors = lower + 4.0 * tolerance; // lowered, grown and an edge's sag
     // The slice at z, on the piece below (`low`) or above the middle corner.
     const auto slice = [&](double z, bool low) {
         const double rbc = low ? r01 : r12;
@@ -261,6 +265,9 @@ std::vector<Vec2> sweptTriangle(std::array<gp_Pnt, 3> p, double tolerance, doubl
             if (t > 0.0 && t < 1.0) {
                 nearest = std::min(nearest, (a + t * ab).norm() - lower - grow);
             }
+        }
+        if (nearest > bore - errors) {
+            nearest = std::max(nearest, bore);
         }
         return Vec2(std::max(0.0, nearest), std::max(a.norm(), b.norm()));
     };
@@ -342,6 +349,15 @@ geom2d::Regions axialEnvelope(const Model& model, const Transform3& toFrame,
     geom2d::Regions swept;
     // The part's extent along Z: grown facets stop there.
     double zLow = std::numeric_limits<double>::infinity(), zHigh = -zLow;
+    std::vector<double> bores; // the radii of the cylinders about the axis that are bores
+    for (TopExp_Explorer ex(moved, TopAbs_FACE); ex.More(); ex.Next()) {
+        const TopoDS_Face& face = TopoDS::Face(ex.Current());
+        const BRepAdaptor_Surface s(face);
+        if (s.GetType() == GeomAbs_Cylinder && roundAboutZ(s) &&
+            (face.Orientation() == TopAbs_REVERSED) == s.Cylinder().Direct()) {
+            bores.push_back(s.Cylinder().Radius());
+        }
+    }
     for (TopExp_Explorer ex(moved, TopAbs_FACE); ex.More(); ex.Next()) {
         const TopoDS_Face& face = TopoDS::Face(ex.Current());
         const BRepAdaptor_Surface s(face);
@@ -366,18 +382,25 @@ geom2d::Regions axialEnvelope(const Model& model, const Transform3& toFrame,
         const gp_Trsf at = loc.Transformation();
         // Facets of a curved face lie within about the mesh's deflection of it: twice that.
         const double grow = s.GetType() == GeomAbs_Plane ? 0.0 : 2.0 * curveTolerance;
+        // A hole's wall that opens into a bore has its nearest corners on the bore.
+        double nearest = std::numeric_limits<double>::infinity();
         for (int i = 1; i <= tri->NbNodes(); ++i) {
-            const double z = tri->Node(i).Transformed(at).Z();
-            zLow = std::min(zLow, z);
-            zHigh = std::max(zHigh, z);
+            const gp_Pnt q = tri->Node(i).Transformed(at);
+            zLow = std::min(zLow, q.Z());
+            zHigh = std::max(zHigh, q.Z());
+            nearest = std::min(nearest, std::hypot(q.X(), q.Y()));
         }
+        const auto opensInto = std::find_if(bores.begin(), bores.end(), [&](double radius) {
+            return std::abs(radius - nearest) < 1e-6;
+        });
+        const double bore = opensInto != bores.end() ? *opensInto : 0.0;
         for (int i = 1; i <= tri->NbTriangles(); ++i) {
             int n1 = 0, n2 = 0, n3 = 0;
             tri->Triangle(i).Get(n1, n2, n3);
             const std::vector<Vec2> pts =
                 sweptTriangle({tri->Node(n1).Transformed(at), tri->Node(n2).Transformed(at),
                                tri->Node(n3).Transformed(at)},
-                              curveTolerance, grow);
+                              curveTolerance, grow, bore);
             if (pts.size() >= 3) {
                 swept.push_back({geom2d::Polyline::fromPoints(pts, true), {}});
             }
