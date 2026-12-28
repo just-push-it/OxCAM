@@ -304,6 +304,10 @@ the GitHub release takes its notes from it, so every release needs its section b
   default, takes the place of the time for each move. A time you had saved is not used. Returns are
   no faster than the machine: the field goes up to its max feed, and the posting window says when
   an axis's max rate slows them
+- **A warning when a program probes but never switches the probe on** (#613). None of the posts that
+  come with OxCAM write a code for it, because it depends on the machine and the probe. The **Posted
+  program** window now says so. The G-code does not change. To add your code, write it in `probeOn` in
+  your own copy of the post
 
 ### Documentation
 
