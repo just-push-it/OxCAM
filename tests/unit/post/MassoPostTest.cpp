@@ -630,6 +630,24 @@ TEST_CASE("MASSO mill: a bore's centre sets a work offset with G38.7",
     // Out of the bore straight up after G10, to the cycle's retract height (5).
     CHECK_THAT(text, ContainsSubstring("\nG38.7 F100\nG10 L2.1 P2 X0 Y0\nG1 Z5 F1000\n"));
     CHECK(text.find("G31") == std::string::npos);
+    // Nothing switches the probe on.
+    std::vector<std::string> warnings;
+    postJobs({job}, builtinPost("masso-g3-mill"), "Masso test", 1000, &warnings);
+    CHECK(warnings.size() == 1);
+    // A copy of the post that does, in its own block or with the next one: before the probe moves.
+    for (const char* write : {"out.block(\"M1001\");", "this.pending.push(\"M1001\");"}) {
+        std::string source = readFileBytes(std::filesystem::path(OCAM_SOURCE_DIR) / "data" /
+                                           "posts" / "masso-g3-mill.js");
+        const std::size_t at = source.find("  probe(i) {");
+        REQUIRE(at != std::string::npos);
+        source.insert(at, std::string("  probeOn(cycle) { ") + write + " }\n");
+        const PostScript copy = PostScript::load(source, "masso-g3-mill.js", cancel);
+        warnings.clear();
+        const std::string posted = postJobs({job}, copy, "Masso test", 1000, &warnings);
+        INFO(posted);
+        CHECK(warnings.empty());
+        CHECK_THAT(posted, ContainsSubstring("\nM1001\n(PROBE BORE CENTRE: SET G55 XY)\n"));
+    }
 
     // Extended offsets: L20.1.
     job.path = [&] {
