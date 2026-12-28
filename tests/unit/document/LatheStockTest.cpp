@@ -8,6 +8,7 @@
 #include "FixtureSpecs.hpp"
 #include "SoftJawVise.hpp"
 
+#include <ocam/cad/Primitives.hpp>
 #include <ocam/cad/Revolve.hpp>
 #include <ocam/document/Generate.hpp>
 #include <ocam/document/PostSetup.hpp>
@@ -1733,6 +1734,73 @@ TEST_CASE("compensated in the control, the nose stays off the bottom of a blind 
     CHECK((out - path.centre.back() - Vec2(kLead, 0.0)).norm() < 6e-3);
     for (const Vec2& c : path.centre) {
         CHECK(c.x() - kNose > kBottom - 2e-3);
+    }
+}
+
+TEST_CASE("a bore with a cross hole is turned as it is without the hole (#626)",
+          "[document][lathe][envelope]") {
+    // Ø40, 60 long, bored Ø20 to 35 deep. The stock is the bar, drilled Ø16.
+    const auto bored = [](double radius) {
+        return cad::revolvedAboutZ(
+            {{-60, 0}, {-35, 0}, {-35, radius}, {0, radius}, {0, 20}, {-60, 20}});
+    };
+    const cad::Model across = cad::cylinderSolid(Vec3(-50, 0, -28), Vec3::UnitX(), 4.0, 100.0);
+    const bool inControl = GENERATE(false, true);
+    CAPTURE(inControl);
+    const auto passes = [&](const cad::Model& part) {
+        Document doc;
+        const Uuid partId = ::ocam::test::edit(doc).addImportedModel(test::imported("part", part));
+        const Uuid stockId =
+            ::ocam::test::edit(doc).addImportedModel(test::imported("stock", bored(8)));
+        const Uuid setupId = ::ocam::test::edit(doc).addSetup(partId);
+        ::ocam::test::edit(doc).modify("bore", [&](Project& p) {
+            Setup& s = *p.findSetup(setupId);
+            s.machine = "generic-2axis-lathe";
+            s.originFrom.reset();
+            s.wcs = Frame{};
+            s.stock = Stock{};
+            s.stock.kind = StockKind::Model;
+            s.stock.model = stockId;
+            tooling::Tool bar = tooling::makeDefaultTool(tooling::ToolType::TurningInsert, 1);
+            bar.insert.noseRadius = 0.4;
+            bar.insert.orientation = 2;
+            for (const char* type : {"turn_rough", "turn_finish"}) {
+                Operation o;
+                o.name = type;
+                o.type = type;
+                o.toolId = bar.id;
+                o.presetId = bar.presets.front().id;
+                o.parameters = Json{{"side", "inside"}};
+                if (o.type == "turn_finish" && inControl) {
+                    o.parameters["compensation"] = "control";
+                }
+                o.heights = defaultHeights(o);
+                s.operations.push_back(o);
+            }
+            p.tools.tools = {bar};
+        });
+        CancelToken cancel;
+        NullProgress progress;
+        std::vector<std::vector<toolpath::Move>> out;
+        const Setup& s = doc.project().setups.back();
+        for (const Operation& o : s.operations) {
+            out.push_back(generateToolpath(doc, s, o, cancel, progress).moves);
+        }
+        return out;
+    };
+    const auto without = passes(bored(10));
+    const auto with = passes(cad::subtracted(bored(10), across));
+    REQUIRE(with.size() == without.size());
+    for (std::size_t n = 0; n < with.size(); ++n) {
+        INFO((n == 0 ? "roughing" : "finishing"));
+        REQUIRE(without[n].size() > 3);
+        REQUIRE(with[n].size() == without[n].size());
+        double apart = 0.0;
+        for (std::size_t k = 0; k < with[n].size(); ++k) {
+            CHECK(with[n][k].kind == without[n][k].kind);
+            apart = std::max(apart, (with[n][k].end - without[n][k].end).norm());
+        }
+        CHECK(apart < 1e-5);
     }
 }
 
