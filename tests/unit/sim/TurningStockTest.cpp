@@ -479,20 +479,26 @@ TEST_CASE("roughing's last pass runs its full length at any diameter (#622)",
         p.depthOfCut = 1.5;
         p.across = across;
         p.profilePass = false;
-        // Every pass ends at the shoulder; across Z, on the diameter.
-        const double end = across ? r + way * 0.5 * leave : -20.0 + 0.5 * leave;
+        // Every pass ends at the shoulder; across Z, on the diameter. The last lies on the other.
+        const double onDiameter = r + way * 0.5 * leave;
+        const double atShoulder = -20.0 + 0.5 * leave;
+        const double end = across ? onDiameter : atShoulder;
+        const double last = across ? atShoulder : onDiameter;
         int passes = 0;
+        bool lastPass = false;
         for (const toolpath::Move& m : turnRough({part, stock}, p, b.context()).moves) {
             if (m.feedClass != toolpath::FeedClass::Cut) {
                 continue;
             }
             ++passes;
             const double at = across ? m.end.x() : m.end.z();
+            lastPass = lastPass || std::abs((across ? m.end.z() : m.end.x()) - last) < 1e-3;
             if (std::abs(at - end) > 0.02) {
                 shortOnes += " r" + std::to_string(r) + ":" + std::to_string(at);
             }
         }
         CHECK(passes >= 3);
+        CHECK(lastPass);
     }
     INFO((inside ? "bore" : "outside")
          << (across ? ", across" : ", along") << ", nose " << nose << ", leave " << leave);
