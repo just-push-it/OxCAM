@@ -599,8 +599,10 @@ Regions beyondEnvelope(const Regions& part, TurningSide side, double zBack, doub
 
 /// `body` going on behind its back end `partBack` at the diameter it has there, for a pass whose
 /// nose centre (In control: the program) runs to `zEnd` behind it: that goes straight on, not down
-/// the back face.
-Regions onBehind(const Regions& body, TurningSide side, double partBack, double zEnd, double rn) {
+/// the back face. Behind a chamfer or a round it goes on down first, until nothing but the rear
+/// edge touches the nose: a corner at the edge would keep the nose off the end of the chamfer.
+Regions onBehind(const Regions& body, TurningSide side, double partBack, double zEnd, double rn,
+                 const tooling::TurningShape& shape) {
     constexpr double overlap = 1e-4;
     if (body.empty() || zEnd >= partBack - 1e-9) {
         return body;
@@ -608,19 +610,54 @@ Regions onBehind(const Regions& body, TurningSide side, double partBack, double 
     const geom2d::Aabb2 bounds = boundsOf(body);
     const LoopSet loops = loopsOf(body);
     const bool od = side == TurningSide::Outside;
-    const double radius =
-        od ? outerAt(loops, bounds.min.x() + 1e-6) : innerAt(loops, bounds.min.x() + 1e-6);
+    const double back = bounds.min.x();
+    const double radius = od ? outerAt(loops, back + 1e-6) : innerAt(loops, back + 1e-6);
     if (!std::isfinite(radius) || radius < overlap) {
         return body; // a blind bore: there is none behind its bottom
     }
+    // Where the nose, on its way round the rear edge, comes to touch only that; or its trailing
+    // edge, held off by the part, gets past the end. A square end's nose touches only it on top.
+    const double way = od ? 1.0 : -1.0;
+    const double angle = std::clamp(shape.trailingAngle, 0.0, degToRad(89.0));
+    const double last = rn * std::sin(angle);
+    double drop = 0.0, slope = 0.0;
+    Vec2 before(-kInf, 0.0);
+    for (const Vec2& c :
+         noseCentrePath(body, rn, shape.trailingAngle, back - 2.0 * rn, side, shape.leadAngle)) {
+        const Vec2 off(back - c.x(), way * (c.y() - radius));
+        if (!std::isfinite(off.y())) {
+            continue;
+        }
+        if (off.norm() < rn + 1e-5) {
+            if (off.x() > 1e-5 && off.y() > 0.0) {
+                drop = rn - off.y();
+                slope = off.x() / off.y();
+            }
+            break;
+        }
+        if (off.x() >= last) {
+            const double t = (last - before.x()) / std::max(off.x() - before.x(), 1e-12);
+            drop = std::isfinite(before.x()) ? rn - before.y() - t * (off.y() - before.y()) : 0.0;
+            slope = std::tan(angle);
+            break;
+        }
+        before = off;
+    }
+    const double level = drop > 1e-5 ? std::max(radius - way * drop, overlap) : radius;
     // Well past the end, for passes worked out further than they run.
     const double far = zEnd - 10.0 * std::max(1.0, rn);
-    return geom2d::unite(
-        body,
-        {{geom2d::Polyline::rectangle(Vec2(far, od ? 0.0 : radius),
-                                      Vec2(bounds.min.x() + overlap, od ? radius : bounds.max.y())),
-          {}}},
-        {1e-3});
+    const double inside = od ? 0.0 : bounds.max.y();
+    std::vector<Vec2> points{Vec2(back + overlap, inside), Vec2(back + overlap, radius)};
+    if (level != radius) {
+        points.emplace_back(back, radius);
+        points.emplace_back(back - std::abs(radius - level) / slope, level);
+    }
+    points.emplace_back(far, level);
+    points.emplace_back(far, inside);
+    if (!od) {
+        std::reverse(points.begin(), points.end());
+    }
+    return geom2d::unite(body, {{geom2d::Polyline::fromPoints(points, true), {}}}, {1e-3});
 }
 
 /// What a nose of radius `rn` sweeps with its centre on `centre` (from the front back) and anywhere
@@ -2028,9 +2065,9 @@ toolpath::Toolpath turnRough(const TurnGeometry& g, const TurnRoughParams& p, co
     // Profile pass along the allowance: removes the steps the level passes leave (at most one
     // depth of cut thick) so the finish pass meets a uniform allowance.
     if (p.profilePass) {
-        std::vector<Vec2> centre =
-            noseCentrePath(onBehind(body, p.side, pb.min.x(), zBack, rn), rn, shape.trailingAngle,
-                           od ? std::max(zBack, g.backStop + rn) : zBack, p.side, shape.leadAngle);
+        std::vector<Vec2> centre = noseCentrePath(
+            onBehind(body, p.side, pb.min.x(), zBack, rn, shape), rn, shape.trailingAngle,
+            od ? std::max(zBack, g.backStop + rn) : zBack, p.side, shape.leadAngle);
         std::erase_if(centre, [](const Vec2& q) { return !std::isfinite(q.y()) || q.y() < -1e6; });
         // A Z back is the user's: the pass runs to it whatever stock is there. The full part stops
         // where the stock ends.
@@ -2194,7 +2231,7 @@ toolpath::Toolpath turnFinish(const TurnGeometry& g, const TurnFinishParams& p,
     }
     const Regions body =
         onBehind(movedProfile(g.part, p.side, 0.5 * p.stockToLeaveX, p.stockToLeaveZ), p.side,
-                 pb.min.x(), zBack, rn);
+                 pb.min.x(), zBack, rn, shape);
     sayClosed(g, p.side, p.stockToLeaveZ, zBack - offset, rangeFront, p.limits, tp);
     std::vector<Vec2> centre =
         noseCentrePath(body, offset, shape.trailingAngle, zBack, p.side, shape.leadAngle);

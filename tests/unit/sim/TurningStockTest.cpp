@@ -495,8 +495,11 @@ TEST_CASE("finishing past the back end goes straight on behind the part (#621)",
     Bench b{plainInsert(0.4)};
     b.tool.insert.shape = insert;
 
-    // Behind the part the tip stays on the back end's own radius, all the way to the new end.
-    const auto check = [&](const toolpath::Toolpath& tp) {
+    // Behind the part the tip stays on the back end's own radius, all the way to the new end. The V
+    // follows the chamfer: it goes on down it until the nose is clear of the rear edge.
+    const bool follows = chamfer > 0.0 && std::string(insert) == "V";
+    const double down = follows ? 0.4 * (1.0 - std::cos(degToRad(45.0))) : 0.0;
+    const auto check = [&](const toolpath::Toolpath& tp, bool finished) {
         double end = 0.0, deepest = 1e9;
         for (const toolpath::Move& m : tipPath(tp, b.tool).moves) {
             const double z = sign * m.end.z();
@@ -511,7 +514,8 @@ TEST_CASE("finishing past the back end goes straight on behind the part (#621)",
         // A finish goes on by its nose radius, 0.4.
         CHECK(end < kBack - kPast + 1e-3);
         CHECK(end > kBack - kPast - 0.4 - 1e-3);
-        CHECK(deepest > -2e-3);
+        CHECK(deepest > -down - 2e-3);
+        CHECK((!finished || !follows || deepest < -down + 2e-3));
         LatheStock stock(g.stock);
         const std::vector<Collision> rapids = cut(stock, b.tool, tipPath(tp, b.tool));
         // Backing out of a bore chamfered at its back end it meets the bar left behind the part,
@@ -520,6 +524,12 @@ TEST_CASE("finishing past the back end goes straight on behind the part (#621)",
             CHECK(rapids.empty());
         }
         CHECK(geom2d::totalArea(geom2d::subtract(g.part, stock.profile(), {1e-4})) < 1e-2);
+        if (finished && (follows || chamfer == 0.0)) { // nor is anything left on, up to the edge
+            const Regions end = away ? rect(28, 30, 0, 70) : rect(-30, -28, 0, 70);
+            const Regions left = geom2d::subtract(geom2d::intersect(stock.profile(), end, {1e-4}),
+                                                  geom2d::offset(g.part, 0.005, {1e-4}), {1e-4});
+            CHECK(geom2d::totalArea(left) < 1e-4);
+        }
     };
     const auto past = [&](auto& p) {
         p.side = inside ? TurningSide::Inside : TurningSide::Outside;
@@ -536,12 +546,12 @@ TEST_CASE("finishing past the back end goes straight on behind the part (#621)",
         TurnFinishParams finish;
         finish.inControl = inControl;
         past(finish);
-        check(turnFinish(g, finish, b.context()));
+        check(turnFinish(g, finish, b.context()), true);
     }
     TurnRoughParams rough;
     rough.profilePass = true;
     past(rough);
-    check(turnRough(g, rough, b.context()));
+    check(turnRough(g, rough, b.context()), false);
 }
 
 TEST_CASE("stock to leave moves the whole profile by its diameter and Z values (#605)",
