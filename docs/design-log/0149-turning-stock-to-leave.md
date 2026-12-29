@@ -46,8 +46,8 @@ The swept shapes share faces: for a negative value the air in front of the part 
 front face does. Where a taper crosses that line, the clipping can round the crossing one step of its grid
 (about 0.000001 mm) to the side and keep a hair on the face, no wider than that and up to 1 mm high. The
 passes read it as a bigger diameter at the front edge, and In control could then cut too deep behind it.
-Whether it happens depends on the processor's arithmetic. `withoutHairs` takes out every place where the
-outline runs out and back within three steps of the grid.
+The Mac build does it for many more shapes than the Linux one. `withoutHairs` takes out every place where
+the outline runs out and back within three steps of the grid.
 
 Roughing, finishing with either compensation, and the simulation then work on that profile as if it
 were the part's, with no allowance of their own. With both values 0 it is the part's profile itself:
