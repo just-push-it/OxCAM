@@ -90,7 +90,9 @@ stock left, which a second Finish operation is, and which can end that one at an
   start and the end are for one pass.
 
 **Roughing levels in detail.** Each level's pass runs from the front towards −Z until the nose
-reaches C. A level exactly on the allowance is kept by testing just off the boundary. Material in
+reaches C. A level exactly on the allowance is kept by testing 1e-5 mm off the boundary: the outlines
+are exact to about 5e-7 mm, and with less the last pass stopped where it started on many diameters
+(#622). Material in
 front of the part's front face is left to facing. Levels with no material between them and the
 previous level are skipped.
 

@@ -360,7 +360,9 @@ HeightsArea heightsArea(const Document& doc, const Setup& setup, const Operation
 // behind it where the straight stretch between them is too short for the nose (#625, DL-0051)
 // 99: turning with a Stock to leave (Z) under 0 no longer takes the front edge for a bigger
 // diameter (#625, DL-0149)
-inline constexpr int kToolpathRevision = 99;
+// 100: roughing's last pass on a lathe no longer stops short, along the surface it leaves (#622,
+// DL-0020)
+inline constexpr int kToolpathRevision = 100;
 
 /// The containment (strategies::kBoundaryToolKey) of an operation that machined outside its
 /// machining boundary, which is no longer offered (#373): none chosen yet. Generation refuses it.
