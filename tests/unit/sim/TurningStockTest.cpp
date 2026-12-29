@@ -525,8 +525,8 @@ TEST_CASE("finishing past the back end goes straight on behind the part (#621)",
         }
         CHECK(geom2d::totalArea(geom2d::subtract(g.part, stock.profile(), {1e-4})) < 1e-2);
         if (finished && (follows || chamfer == 0.0)) { // nor is anything left on, up to the edge
-            const Regions end = away ? rect(28, 30, 0, 70) : rect(-30, -28, 0, 70);
-            const Regions left = geom2d::subtract(geom2d::intersect(stock.profile(), end, {1e-4}),
+            const Regions rear = away ? rect(28, 30, 0, 70) : rect(-30, -28, 0, 70);
+            const Regions left = geom2d::subtract(geom2d::intersect(stock.profile(), rear, {1e-4}),
                                                   geom2d::offset(g.part, 0.005, {1e-4}), {1e-4});
             CHECK(geom2d::totalArea(left) < 1e-4);
         }
