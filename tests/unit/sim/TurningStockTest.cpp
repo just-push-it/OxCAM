@@ -20,6 +20,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -1461,6 +1462,53 @@ TEST_CASE("a face groove keeps the top of a ring in its floor (#623)", "[sim][la
     if (across >= 0.0) {
         CHECK(highest(left, middle + 1e-4) == Approx(-2.0 + along).margin(5e-3));
     }
+}
+
+TEST_CASE("a finish under size along Z starts at the same diameter by any amount (#625)",
+          "[sim][lathe][turning]") {
+    using namespace strategies;
+    // A front face, a straight bit and a steep taper: moved along Z as one, whatever the amount.
+    const bool outside = GENERATE(true, false);
+    const double nose = GENERATE(0.2, 0.8);
+    const double way = outside ? 1.0 : -1.0;
+    const double off = outside ? 0.0 : 40.0;
+    Bench b{plainInsert(nose)};
+    b.tool.insert.shape = "V";
+    std::string others;
+    for (const double slope : {55.0, 65.0, 75.0, 80.0, 85.0, 87.0}) {
+        for (const double bit : {0.0, 0.02, 0.05, 0.1, 0.15}) {
+            const double back = -bit - 2.0 / std::tan(degToRad(slope));
+            std::vector<Vec2> points{Vec2(-30, off), Vec2(0, off), Vec2(0, 20.0)};
+            if (bit > 0.0) {
+                points.emplace_back(-bit, 20.0);
+            }
+            points.emplace_back(back, 20.0 + way * 2.0);
+            points.emplace_back(-30, 20.0 + way * 2.0);
+            if (!outside) {
+                std::reverse(points.begin(), points.end());
+            }
+            const Regions part{{Polyline::fromPoints(points, true), {}}};
+            const Regions stock = outside ? rect(-60, 0, 0, 26) : rect(-60, 0, 14, 40);
+            std::optional<double> start;
+            for (const double along : {-0.02, -0.025, -0.03, -0.035, -0.04, -0.05, -0.1, -0.3}) {
+                TurnFinishParams p;
+                p.side = outside ? tooling::TurningSide::Outside : tooling::TurningSide::Inside;
+                p.stockToLeaveZ = along;
+                const toolpath::Toolpath tp = turnFinish({part, stock}, p, b.context());
+                const auto first = std::ranges::find_if(tp.moves, [](const toolpath::Move& m) {
+                    return m.feedClass == toolpath::FeedClass::Cut;
+                });
+                REQUIRE(first != tp.moves.end());
+                start = start.value_or(first->end.x());
+                if (std::abs(first->end.x() - *start) > 0.005) {
+                    others += " " + std::to_string(slope) + "/" + std::to_string(bit) + "/" +
+                              std::to_string(along) + ":" + std::to_string(first->end.x());
+                }
+            }
+        }
+    }
+    INFO((outside ? "outside" : "bore") << ", nose " << nose);
+    CHECK(others == "");
 }
 
 TEST_CASE("in control a tiny straight bit in front of a taper is not cut into (#625)",

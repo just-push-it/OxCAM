@@ -656,6 +656,34 @@ std::vector<ThickPlace> thickPlaces(const Regions& stock, double least) {
 
 namespace {
 
+/// `loop` without its hairs, where it runs out and back along the same line. A union rounds where
+/// two edges cross, and a face shared by two of its shapes can keep one that is no wider than that.
+std::vector<Vec2> withoutHairs(std::vector<Vec2> loop) {
+    constexpr double kWidth = 3e-6; // the clipping's grid is about 1e-6
+    const auto off = [](const Vec2& p, const Vec2& a, const Vec2& b) {
+        const Vec2 along = b - a;
+        const double t = (p - a).dot(along) / std::max(along.squaredNorm(), 1e-24);
+        return (p - a - std::clamp(t, 0.0, 1.0) * along).norm();
+    };
+    for (std::size_t i = 0, kept = 0; loop.size() > 3 && kept < loop.size();) {
+        const std::size_t n = loop.size();
+        i %= n;
+        const Vec2& before = loop[(i + n - 1) % n];
+        const Vec2& tip = loop[i];
+        const Vec2& after = loop[(i + 1) % n];
+        if ((before - tip).dot(after - tip) > 0.0 &&
+            std::min(off(after, before, tip), off(before, tip, after)) < kWidth) {
+            loop.erase(loop.begin() + static_cast<std::ptrdiff_t>(i));
+            i = (i + n - 2) % (n - 1); // the point before it may be a tip now
+            kept = 0;
+        } else {
+            ++i;
+            ++kept;
+        }
+    }
+    return loop;
+}
+
 /// What the profile of `part` on `side` encloses, with every surface of it moved out of the
 /// material by `across` in radius and by `along` in Z whatever its angle, as a control's U and W
 /// move a roughing cycle's profile; negative values move it in (DL-0149). All below the outer
@@ -723,7 +751,7 @@ Regions movedProfile(const Regions& part, TurningSide side, double across, doubl
     }
     Regions out;
     for (const geom2d::Region& r : moved) {
-        std::vector<Vec2> points = r.outer.discretize(1e-4);
+        std::vector<Vec2> points = withoutHairs(r.outer.discretize(1e-4));
         for (Vec2& q : points) {
             q.y() = (od ? 1.0 : -1.0) * (q.y() + across);
         }
