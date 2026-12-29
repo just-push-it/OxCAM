@@ -358,9 +358,13 @@ HeightsArea heightsArea(const Document& doc, const Setup& setup, const Operation
 // (#626, DL-0128)
 // 98: a turning finish In control starts against the front edge and the taper, chamfer or round
 // behind it where the straight stretch between them is too short for the nose (#625, DL-0051)
-// 99: a turning finish, and roughing's profile pass, go straight on behind the part's back end
+// 99: turning with a Stock to leave (Z) under 0 no longer takes the front edge for a bigger
+// diameter (#625, DL-0149)
+// 100: roughing's last pass on a lathe no longer stops short, along the surface it leaves (#622,
+// DL-0020)
+// 101: a turning finish, and roughing's profile pass, go straight on behind the part's back end
 // (#621, DL-0134)
-inline constexpr int kToolpathRevision = 99;
+inline constexpr int kToolpathRevision = 101;
 
 /// The containment (strategies::kBoundaryToolKey) of an operation that machined outside its
 /// machining boundary, which is no longer offered (#373): none chosen yet. Generation refuses it.
