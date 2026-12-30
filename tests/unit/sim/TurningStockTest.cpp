@@ -568,11 +568,7 @@ TEST_CASE("finishing past the back end goes straight on behind the part (#621)",
         CHECK((!finished || !follows || deepest < -down + 2e-3));
         LatheStock stock(g.stock);
         const std::vector<Collision> rapids = cut(stock, b.tool, tipPath(tp, b.tool));
-        // Backing out of a bore chamfered at its back end it meets the bar left behind the part,
-        // with or without this.
-        if (!inside || chamfer == 0.0) {
-            CHECK(rapids.empty());
-        }
+        CHECK(rapids.empty());
         CHECK(geom2d::totalArea(geom2d::subtract(g.part, stock.profile(), {1e-4})) < 1e-2);
         if (finished && (follows || chamfer == 0.0)) { // nor is anything left on, up to the edge
             const Regions rear = away ? rect(28, 30, 0, 70) : rect(-30, -28, 0, 70);
@@ -602,6 +598,82 @@ TEST_CASE("finishing past the back end goes straight on behind the part (#621)",
     rough.profilePass = true;
     past(rough);
     check(turnRough(g, rough, b.context()), false, false);
+}
+
+TEST_CASE("a bore's tool feeds in across the bar behind the part (#629)", "[sim][lathe][turning]") {
+    using namespace strategies;
+    // A Ø60 bush bored Ø40, 1 mm of chamfer at its back end, with bar left behind it.
+    const double hole = GENERATE(12.0, 18.0, 19.9); // drilled 20 mm past the part, by radius
+    const double pastBack = GENERATE(0.0, 2.0);
+    const bool away = GENERATE(false, true);
+    const char* holder = GENERATE("A20S-SCLCR09", "A20S-SDUCR11");
+    const auto turned = [&](Regions r) {
+        if (away) {
+            for (geom2d::Region& region : r) {
+                region.outer = tooling::mirroredInZ(region.outer);
+            }
+        }
+        return r;
+    };
+    const Regions part =
+        turned({{Polyline::fromPoints(
+                     {Vec2(-30, 21), Vec2(-29, 20), Vec2(0, 20), Vec2(0, 30), Vec2(-30, 30)}, true),
+                 {}}});
+    const Regions left = geom2d::unite(rect(-30, 0, 19.75, 30), rect(-50, -30, hole, 30));
+    const Regions cutOff = rect(-30, 0, 19.75, 30); // no bar behind it
+    INFO("hole " << hole << ", past back end " << pastBack << (away ? ", away" : "") << ", "
+                 << holder);
+    Bench b{isoTool(holder, 0.4)};
+    if (away) {
+        b.tool.insert.hand = "L";
+    }
+    b.tool.insert.noseRadius = 0.4;
+    const auto check = [&](const auto& make) {
+        const Regions bar = turned(left);
+        const toolpath::Toolpath tp = make(TurnGeometry{part, bar});
+        LatheStock stock(bar);
+        CHECK(cut(stock, b.tool, tipPath(tp, b.tool)).empty());
+        CHECK(geom2d::totalArea(geom2d::subtract(part, stock.profile(), {1e-4})) < 1e-2);
+        // The pass itself is the one without the bar, and so is all of it where the hole is wide.
+        const toolpath::Toolpath without = make(TurnGeometry{part, turned(cutOff)});
+        const std::vector<Vec2> pass = lastCut(tp);
+        const auto out =
+            std::find_if(tp.moves.rbegin(), tp.moves.rend(), [](const toolpath::Move& m) {
+                return m.feedClass == toolpath::FeedClass::LeadOut;
+            });
+        REQUIRE(out != tp.moves.rend());
+        CHECK(out->feedRate == b.context().feeds.lead);
+        if (hole > 19.5) {
+            CHECK(out->end.x() > hole - 1.0);
+        } else if (pass.back().x() * (away ? -1.0 : 1.0) < -30.0 - 1e-3) { // past the back end
+            CHECK(out->end.z() == Approx(pass.back().x()).margin(1e-6));
+            CHECK(out->end.x() < hole);
+        }
+        if (pastBack == 0.0) {
+            const std::vector<Vec2> alone = lastCut(without);
+            REQUIRE(alone.size() == pass.size());
+            for (std::size_t k = 0; k < pass.size(); ++k) {
+                CHECK((alone[k] - pass[k]).norm() < 1e-6);
+            }
+        }
+    };
+    for (const bool inControl : {false, true}) {
+        INFO("in control " << inControl);
+        TurnFinishParams finish;
+        finish.side = tooling::TurningSide::Inside;
+        finish.awayFromChuck = away;
+        finish.inControl = inControl;
+        finish.backLimit = pastBack;
+        check([&](const TurnGeometry& g) { return turnFinish(g, finish, b.context()); });
+        finish.limits.outer = 25.0;
+        check([&](const TurnGeometry& g) { return turnFinish(g, finish, b.context()); });
+    }
+    TurnRoughParams rough;
+    rough.side = tooling::TurningSide::Inside;
+    rough.awayFromChuck = away;
+    rough.profilePass = true;
+    rough.backLimit = pastBack;
+    check([&](const TurnGeometry& g) { return turnRough(g, rough, b.context()); });
 }
 
 TEST_CASE("roughing's last pass runs its full length at any diameter (#622)",

@@ -523,6 +523,41 @@ std::optional<double> stockBehind(const TurnGeometry& g, const tooling::TurningS
     return top;
 }
 
+/// Where a bore's pass ends at programmed point `e` behind the part, with stock standing there
+/// around a narrower hole: the radius the programmed point has to be fed in to, at the same Z,
+/// until the whole insert is `gap` off that stock. nullopt when it is clear at radius `leaves`,
+/// where the pass leaves without that.
+std::optional<double> clearOfBarBehind(const TurnGeometry& g, const tooling::TurningShape& shape,
+                                       const Vec2& e, double leaves, double gap) {
+    const double back = boundsOf(g.part).min.x();
+    const double reach = reachBehind(shape);
+    if (leftOf(g).empty() || e.x() > back + 1e-6 || back - e.x() + reach < 1e-3) {
+        return std::nullopt; // at the part's back end it only touches the bar
+    }
+    const LoopSet left = loopsOf(leftOf(g));
+    const LoopSet insert = loopsOf({{shape.outline, {}}}, 1e-3);
+    // Where either changes along Z, and in between: the hole there, and how far in from the
+    // programmed point the insert's edge is.
+    std::vector<double> zs = samplesIn(left, e.x() - reach, back);
+    for (const Vec2& q : insert.front()) {
+        if (e.x() + q.x() < back) {
+            zs.push_back(e.x() + q.x());
+        }
+    }
+    double in = kInf;
+    for (const double z : zs) {
+        const double hole = innerAt(left, z);
+        const auto edge = scanLine(insert, 0, z - e.x());
+        if (std::isfinite(hole) && !edge.empty()) {
+            in = std::min(in, hole - edge.back().second);
+        }
+    }
+    if (in > leaves - 1e-3) {
+        return std::nullopt;
+    }
+    return std::max(0.0, in - gap);
+}
+
 } // namespace
 
 std::vector<Vec2> noseCentrePath(const Regions& part, double rn, double trailingAngle, double zBack,
@@ -1645,6 +1680,15 @@ std::optional<ShortEnd> shortEnd(const std::vector<Vec2>& run, const Vec2& off, 
     return std::nullopt; // the whole pass is shorter than the nose, not along a bore's bottom
 }
 
+/// The radius a bore's lead-out from `e` ends at: `leaves`, or further in, clear of the bar behind
+/// the part. `compensated`: the control still holds the nose a nose radius off that point.
+double feedsInTo(const TurnGeometry& g, const tooling::TurningShape& shape, const Vec2& e,
+                 double leaves, double gap, bool compensated) {
+    const double nose = compensated ? shape.noseRadius : 0.0;
+    const auto in = clearOfBarBehind(g, shape, e, leaves + nose, gap + nose);
+    return in ? std::min(leaves, *in) : leaves;
+}
+
 /// One stretch of a profile between the limits: down on to it (up in a bore) from clear of the
 /// stock left there, along it, and off again. `zBack`: how far back the pass may go.
 void followRun(toolpath::PathBuilder& b, const Context& ctx, const TurnGeometry& g,
@@ -1725,6 +1769,10 @@ void followRun(toolpath::PathBuilder& b, const Context& ctx, const TurnGeometry&
     if (ends) {
         e = ends->tip;
         away = od ? Vec2(e.x(), std::max(ends->off.y(), offFrom(e).y())) : ends->off;
+    }
+    if (!od && std::abs(away.x() - e.x()) < 1e-6) {
+        away.y() = feedsInTo(g, shape, e, away.y(), h.gap,
+                             tp.compensation != toolpath::Compensation::None && !ends);
     }
     const std::vector<Vec2>& pass = ends ? ends->run : run;
     b.feed(at(pass.front().x(), pass.front().y()), FeedClass::LeadIn, ctx.feeds.lead);
@@ -2103,6 +2151,7 @@ toolpath::Toolpath turnRough(const TurnGeometry& g, const TurnRoughParams& p, co
     }
     // Profile pass along the allowance: removes the steps the level passes leave (at most one
     // depth of cut thick) so the finish pass meets a uniform allowance.
+    double way = rClear; // out of the cut after the last pass
     if (p.profilePass) {
         std::vector<Vec2> centre = noseCentrePath(
             onBehind(body, p.side, pb.min.x(), zBack, rn, shape), rn, shape.trailingAngle,
@@ -2162,13 +2211,21 @@ toolpath::Toolpath turnRough(const TurnGeometry& g, const TurnRoughParams& p, co
             const Vec2 e = prog.back();
             if (const auto behind = od ? stockBehind(g, shape, e) : std::nullopt) {
                 b.feed(at(e.x(), *behind + clear), FeedClass::LeadOut, ctx.feeds.lead);
+            } else if (const auto in =
+                           od ? std::nullopt
+                              : clearOfBarBehind(g, shape, e, e.y() - p.retract, clear)) {
+                // The way out's own radius when it is there but for the outline's rounding.
+                const double to = *in < rClear + 0.01 ? std::min(rClear, *in) : *in;
+                b.feed(at(e.x(), to), FeedClass::LeadOut, ctx.feeds.lead);
+                way = std::min(rClear, to);
             } else {
                 b.feed(at(e.x() + p.retract, std::max(e.y() + dir * p.retract, od ? e.y() : 0.0)),
                        FeedClass::LeadOut, ctx.feeds.lead);
             }
         }
     }
-    b.rapid(at(b.position().z(), rClear));
+    b.rapid(at(b.position().z(), way));
+    b.rapid(at(zClear, way));
     b.rapid(at(zClear, rClear));
     if (fromHere) {
         b.rapid(at(clearFront.at, rClear));
@@ -2501,6 +2558,9 @@ toolpath::Toolpath turnFinish(const TurnGeometry& g, const TurnFinishParams& p,
     if (ends) {
         off = od ? Vec2(ends->off.x(), std::max(ends->off.y(), offFrom(ends->tip).y())) : ends->off;
         prog = ends->run;
+    }
+    if (const Vec2 e = ends ? ends->tip : prog.back(); !od && std::abs(off.x() - e.x()) < 1e-6) {
+        off.y() = feedsInTo(g, shape, e, off.y(), lead, p.inControl && !ends);
     }
     b.feed(at(prog.front().x(), prog.front().y()), FeedClass::LeadIn, ctx.feeds.lead);
     for (std::size_t k = 1; k < prog.size(); ++k) {
