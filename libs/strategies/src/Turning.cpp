@@ -1573,14 +1573,21 @@ std::optional<ShortEnd> shortEnd(const std::vector<Vec2>& run, const Vec2& off, 
     double stop = end.x();
     if (!down) {
         // A pass that stops with the stock, past the part's end: far enough to finish that too.
-        for (std::size_t k = last; k > 0; --k) {
-            if (path[k].x() > partEnd - 1e-3) {
-                if (path[k].x() < partEnd + 1e-3) {
-                    const double needs = path[k].x() + rn * square(way(k - 1)).x() - rn;
-                    stop = std::min(stop, std::max(needs, zBack));
-                }
-                break;
+        for (std::size_t k = last + 1; k-- > 0;) {
+            if (path[k].x() < partEnd - 1e-3) {
+                continue;
             }
+            // The part ends at this point, or on the way to the next: the pass goes on behind it.
+            const bool here = path[k].x() < partEnd + 1e-3;
+            if (here ? k > 0 : path[k + 1].x() < partEnd - 1e-3) {
+                const double over = rn * square(way(here ? k - 1 : k)).x();
+                const double needs = std::max((here ? path[k].x() : partEnd) + over - rn, zBack);
+                // Behind a square end the pass goes on a hair past stock that ends with the part.
+                const bool hair =
+                    std::abs(over) < 1e-6 && end.x() > zBack + 1e-6 && end.x() > needs - 0.0225;
+                stop = hair ? needs : std::min(stop, needs);
+            }
+            break;
         }
     }
     const auto left = [&](const Vec2& centre) {

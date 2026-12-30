@@ -456,6 +456,55 @@ TEST_CASE("roughing past the back end makes the same passes longer (#531)",
     }
 }
 
+TEST_CASE("turning In control finishes a back chamfer the stock ends with (#621)",
+          "[sim][lathe][turning][noseComp]") {
+    using namespace strategies;
+    using tooling::TurningSide;
+    const bool inside = GENERATE(false, true);
+    const bool away = GENERATE(false, true);
+    const double nose = GENERATE(0.4, 0.8, 1.6);
+    const double lead = GENERATE(0.5, 1.0, 2.0); // the lead-out, shorter or longer than the nose
+    const double behind = GENERATE(0.0, 0.3);    // the part, of the bar
+    INFO((inside ? "bore" : "outside") << (away ? ", away" : "") << ", nose " << nose
+                                       << ", lead-out " << lead << ", bar " << behind);
+    // Ø40, 30 long, 1 mm of chamfer at the back end and 0.4 mm of stock all along.
+    const double way = inside ? -1.0 : 1.0;
+    const double far = inside ? 40.0 : 0.0;
+    const auto solid = [&](double stock, double back) {
+        std::vector<Vec2> points{{back, far},
+                                 {0, far},
+                                 {0, 20 + way * stock},
+                                 {-29, 20 + way * stock},
+                                 {-30, 20 + way * (stock - 1)}};
+        if (back < -30) {
+            points.emplace_back(back, points.back().y());
+        }
+        Polyline outer = Polyline::fromPoints(points, true);
+        if (!outer.isCounterClockwise()) {
+            outer.reverse();
+        }
+        return Regions{{away ? tooling::mirroredInZ(outer) : outer, {}}};
+    };
+    const Regions part = solid(0.0, -30.0);
+    const Regions bar = solid(0.4, -30.0 - behind);
+    Bench b{plainInsert(nose)};
+    b.tool.insert.shape = "V";
+    TurnFinishParams p;
+    p.side = inside ? TurningSide::Inside : TurningSide::Outside;
+    p.awayFromChuck = away;
+    p.inControl = true;
+    p.backLimit = 4.0;
+    p.common.feed = lead;
+    p.common.clearance = lead + 1.0;
+    LatheStock stock(bar);
+    cut(stock, b.tool, tipPath(turnFinish({part, bar}, p, b.context()), b.tool));
+    const Regions rear = away ? rect(28, 30, 0, 60) : rect(-30, -28, 0, 60);
+    const Regions left = geom2d::subtract(geom2d::intersect(stock.profile(), rear, {1e-4}),
+                                          geom2d::offset(part, 0.005, {1e-4}), {1e-4});
+    CHECK(geom2d::totalArea(left) < 1e-4);
+    CHECK(geom2d::totalArea(geom2d::subtract(part, stock.profile(), {1e-4})) < 1e-2);
+}
+
 TEST_CASE("finishing past the back end goes straight on behind the part (#621)",
           "[sim][lathe][turning]") {
     using namespace strategies;
