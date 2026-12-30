@@ -758,7 +758,6 @@ TEST_CASE("a wall of the soft jaws is cut deeper", "[document][softjaws][reliefs
                 face = f;
             }
         }
-        constexpr double kPi = 3.14159265358979;
         const double half = std::acos(15.0 / 20.0); // of what is cut off
         CAPTURE(whole);
         SoftJawBlanks in = between(part);
