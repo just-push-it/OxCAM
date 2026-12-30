@@ -2086,7 +2086,7 @@ const FormatSpec& projectFormat() {
         };
         // Version 15 has two values for turning's Stock to leave, on the diameter and along Z
         // (DL-0149): adoptTurningStockToLeave gives an earlier project's. It also has soft jaws'
-        // reliefs and faces kept solid (#578): jaws without them say the same.
+        // reliefs, wall reliefs and faces kept solid (#578): jaws without them say the same.
         s.migrations[14] = [](Json&) {
         };
         return s;
