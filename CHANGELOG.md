@@ -103,6 +103,9 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### Turning
 
+- **Fixed: roughing's last pass on a lathe often stopped right after it started** (#622), depending on the
+  diameter. The profile pass then took a full depth of cut along the whole length, or, with **Profile pass**
+  off, the layer stayed on the part. It now runs its full length, outside, in bores and across Z
 - **Turning operations have a Heights tab** (#449). Set the diameter the tool rapids to
   (**Clearance**) and where it starts feeding (**Feed**), measured from the stock, the part, the stock
   earlier operations left, or as a value. **Outer limit** and **Inner limit** set the largest and
@@ -138,6 +141,18 @@ the GitHub release takes its notes from it, so every release needs its section b
   point with **Stock to leave** 0, a finish went 0.1 to 0.4 mm into the cone. The cut now ends where the
   nose touches both sides of it, with the nose on center, and leaves a small tip at the very bottom. A
   bore with a flat bottom wide enough for the nose cuts as before
+- **Fixed: a hole drilled across into a bore made the bore's passes step in and out** (#626). The finish of a
+  20 mm bore with an 8 mm cross hole was 229 lines instead of 23, and up to 0.004 mm small in diameter at
+  the hole. A roughing pass could stop at the hole and leave the bore behind it for the next pass. A
+  straight bore is now cut as it is without the hole. A tapered bore keeps the small steps
+- **Fixed: face grooving cut the point off a ring in the groove's floor** (#623). Each plunge now stops
+  at the highest point under the insert, so the ring keeps its full height. More stock stays beside it,
+  where the square insert doesn't reach
+- **Fixed: a turning finish set to In control cut into a taper or chamfer behind a tiny straight bit** (#625).
+  With 0.005 to 0.02 mm of straight diameter at the front edge, the nose was pushed into the taper behind
+  it: 0.02 mm per side at 20° with a 0.4 mm nose, more with steeper ones and bigger noses. The pass now
+  starts with the nose against the edge and the taper at once. Tapers and chamfers that start at the
+  edge cut as before
 
 ### Stock
 
