@@ -361,6 +361,8 @@ int checkReliefs(MainWindow& window, const Uuid& setupId, int wall,
     setUp(Vec3::UnitX());
     WorkholdingSetupDialog* dialog = main.setUpWorkholding(setupId);
     settle();
+    (void)WorkholdingSetupDialogProbe(*dialog).reliefs(); // once they are found
+    settle();
     auto* turned = dialog->findChild<QTreeWidget*>(QStringLiteral("setupSoftJawReliefs"));
     check(turned && turned->topLevelItemCount() > 0, "reliefs with the vise up along X");
     if (turned && turned->topLevelItemCount() > 0) {
