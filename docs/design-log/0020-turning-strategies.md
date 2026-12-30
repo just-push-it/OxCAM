@@ -90,7 +90,9 @@ stock left, which a second Finish operation is, and which can end that one at an
   start and the end are for one pass.
 
 **Roughing levels in detail.** Each level's pass runs from the front towards −Z until the nose
-reaches C. A level exactly on the allowance is kept by testing just off the boundary. Material in
+reaches C. A level exactly on the allowance is kept by testing 1e-5 mm off the boundary: the outlines
+are exact to about 5e-7 mm, and with less the last pass stopped where it started on many diameters
+(#622). Material in
 front of the part's front face is left to facing. Levels with no material between them and the
 previous level are skipped.
 
@@ -107,6 +109,15 @@ Stock setting (DL-0133): the setup's with the earlier holes, or what the earlier
   Finish and roughing's profile pass do this. A finished bore leaves along Z at the smallest of
   the lead-out's radius and the narrowest bore (part and stock) between the end and the front,
   less the clearance.
+- *Out of a bore with bar behind the part (#629).* A bore's pass that ends behind the part's back end
+  leaves a step of bar there, around a narrower drilled hole. The lead-out used to back off by the
+  clearance and rapid in across that step, whose face a leading edge at 95° leaves sloped, so the
+  rapid faced it. Now the lead-out feeds on in at the same Z (`clearOfBarBehind`), as it does outside,
+  until the whole insert is the clearance off the hole. Where the insert is inside the hole already
+  after backing off, or no bar is left, the program is as before. In control the lead-out goes a nose
+  radius further, because the control still holds the nose that far off its end. A hole drilled no
+  further than the pass sends the tool to the axis through the bar, and the simulation reports what
+  that meets.
 - *Trimming to the stock.* `trimmedToStock` keeps the last segment that comes within the nose of
   stock to cut, and now cuts that segment where it leaves that reach (bisection along it), so a
   pass does not run down a hole drilled past the bore it finishes.

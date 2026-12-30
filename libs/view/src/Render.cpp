@@ -645,14 +645,14 @@ RenderResult render(const document::Document& doc, const RenderOptions& options)
         // toolpaths come (they may run past the edges, as they do there). With none of those
         // shown (a triad alone is too small to frame), on what is.
         scene.setModels(content.models);
-        scene.setStock(content.stock);
+        scene.setStock(content.stock, content.stockLeft);
         scene.setWcs(content.wcs);
         scene.setToolAxis(content.toolAxis);
         const bool framed = !content.models.empty() || content.stock.has_value();
         if (framed) {
             view->FitAll(0.05, false);
             if (options.print) {
-                if (content.stock && !simulation) {
+                if (content.stock && !content.stockLeft && !simulation) {
                     const gp_Dir seen = view->Camera()->Direction();
                     scene.setRoundStockOutline(*content.stock, Vec3(seen.X(), seen.Y(), seen.Z()));
                 }

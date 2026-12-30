@@ -914,6 +914,26 @@ Json setupJson(const Setup& s) {
                 }
                 sj["stops"] = std::move(stops);
             }
+            for (const SoftJawRelief& r : soft->reliefs) {
+                Json relief = shapeRefJson(r);
+                relief["size"] = r.size;
+                if (r.into) {
+                    relief["into"] = shapeRefJson(*r.into);
+                }
+                sj["reliefs"].push_back(std::move(relief));
+            }
+            for (const SoftJawWall& wall : soft->walls) {
+                sj["walls"].push_back({{"face", shapeRefJson(wall)},
+                                       {"depth", wall.depth},
+                                       {"from", wall.from},
+                                       {"start", vec(wall.start)}});
+                if (wall.to) {
+                    sj["walls"].back()["to"] = *wall.to;
+                }
+            }
+            for (const ShapeRef& r : soft->solid) {
+                sj["solid"].push_back(shapeRefJson(r));
+            }
             if (soft->flat) {
                 sj["moving_jaw"] = "flat";
             }
@@ -1126,6 +1146,27 @@ Setup setupFrom(const Json& j) {
             soft.relief = sj.value("corner_relief", soft.relief);
             for (const Json& r : sj.value("stops", Json::array())) {
                 soft.stops.push_back({shapeRefFrom(r), r.value("keep_solid", false)});
+            }
+            for (const Json& r : sj.value("reliefs", Json::array())) {
+                SoftJawRelief relief{shapeRefFrom(r), r.at("size").get<double>(), {}};
+                if (r.contains("into")) {
+                    relief.into = shapeRefFrom(r.at("into"));
+                }
+                soft.reliefs.push_back(std::move(relief));
+            }
+            for (const Json& r : sj.value("walls", Json::array())) {
+                SoftJawWall wall{shapeRefFrom(r.at("face")),
+                                 r.at("depth").get<double>(),
+                                 r.value("from", 0.0),
+                                 {},
+                                 vecFrom(r.at("start"))};
+                if (r.contains("to")) {
+                    wall.to = r.at("to").get<double>();
+                }
+                soft.walls.push_back(std::move(wall));
+            }
+            for (const Json& r : sj.value("solid", Json::array())) {
+                soft.solid.push_back(shapeRefFrom(r));
             }
             soft.flat = sj.value("moving_jaw", "part_shape") == "flat";
             if (sj.contains("model")) {
@@ -2044,7 +2085,8 @@ const FormatSpec& projectFormat() {
         s.migrations[13] = [](Json&) {
         };
         // Version 15 has two values for turning's Stock to leave, on the diameter and along Z
-        // (DL-0149): adoptTurningStockToLeave gives an earlier project's.
+        // (DL-0149): adoptTurningStockToLeave gives an earlier project's. It also has soft jaws'
+        // reliefs, wall reliefs and faces kept solid (#578): jaws without them say the same.
         s.migrations[14] = [](Json&) {
         };
         return s;
@@ -2256,6 +2298,24 @@ Json toJson(const Project& project) {
             if (!soft->solidStops.empty()) {
                 jaws["solid_stops"] = soft->solidStops;
             }
+            for (const SoftJawsSpec::Relief& r : soft->reliefs) {
+                Json relief{{"type", r.type == cad::SubShapeType::Edge ? "edge" : "face"},
+                            {"index", r.index},
+                            {"size", r.size}};
+                if (r.into > 0) {
+                    relief["into"] = r.into;
+                }
+                jaws["reliefs"].push_back(std::move(relief));
+            }
+            for (const SoftJawsSpec::Wall& w : soft->walls) {
+                jaws["walls"].push_back({{"face", w.face},
+                                         {"depth", w.depth},
+                                         {"from", w.from},
+                                         {"start", vec(w.start)}});
+                if (w.to) {
+                    jaws["walls"].back()["to"] = *w.to;
+                }
+            }
             if (soft->flat) {
                 jaws["moving_jaw"] = "flat";
             }
@@ -2422,6 +2482,22 @@ Project projectFromJson(Json doc, std::string_view sourceName, std::vector<std::
                 spec.relief = j.value("corner_relief", 0.0);
                 spec.stops = j.value("stops", spec.stops);
                 spec.solidStops = j.value("solid_stops", spec.solidStops);
+                for (const Json& r : j.value("reliefs", Json::array())) {
+                    spec.reliefs.push_back(
+                        {r.at("type") == "edge" ? cad::SubShapeType::Edge : cad::SubShapeType::Face,
+                         r.at("index").get<int>(), r.at("size").get<double>(), r.value("into", 0)});
+                }
+                for (const Json& r : j.value("walls", Json::array())) {
+                    SoftJawsSpec::Wall wall{r.at("face").get<int>(),
+                                            r.at("depth").get<double>(),
+                                            r.value("from", 0.0),
+                                            {},
+                                            vecFrom(r.at("start"))};
+                    if (r.contains("to")) {
+                        wall.to = r.at("to").get<double>();
+                    }
+                    spec.walls.push_back(std::move(wall));
+                }
                 spec.flat = j.value("moving_jaw", "part_shape") == "flat";
                 spec.fixed = j.value("fixed_jaw", 0);
                 if (j.contains("blanks_model")) {

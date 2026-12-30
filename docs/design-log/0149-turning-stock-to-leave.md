@@ -50,6 +50,13 @@ region left it through its boundary, so the sweep of the boundary covers it.
   in the corner between that diameter and the chamfer. Away from the chuck it is the end the pass
   starts from. A Z front the user set is where the pass starts.
 
+The swept shapes share faces: for a negative value the air in front of the part ends where the swept
+front face does. Where a taper crosses that line, the clipping can round the crossing one step of its grid
+(about 0.000001 mm) to the side and keep a hair on the face, no wider than that and up to 1 mm high. The
+passes read it as a bigger diameter at the front edge, and In control could then cut too deep behind it.
+The Mac build does it for many more shapes than the Linux one. `withoutHairs` takes out every place where
+the outline runs out and back within three steps of the grid.
+
 Roughing, finishing with either compensation, and the simulation then work on that profile as if it
 were the part's, with no allowance of their own. With both values 0 it is the part's profile itself:
 those passes cut the same surface, though the stock an earlier operation left can change where they end. Grooves are found on the part, then each value is taken off the
@@ -71,6 +78,8 @@ cut as they did. Tapers, radii and corners do not, by the maintainer's decision.
   fillet, steps of 2 microns, a crest and grooves, outside and in a bore, with eleven pairs of values: the
   simulated surface against one worked out separately.
 - **`TurningStockTest` "a finish under size done twice":** outside, in a bore and in a blind one.
+- **`TurningStockTest` "a finish under size along Z starts at the same diameter":** steep tapers behind a
+  short straight bit, eight negative Z values, outside and in a bore.
 - **`TurningStockTest` "a groove the stock to leave closes":** named by roughing, finishing and grooving.
 - **`TurningStockTest` "a groove's floor and walls are left their own values":** outside and in the face.
 - **`TurningStockTest` "a finish under size along Z starts":** the simulated surface at the front, four

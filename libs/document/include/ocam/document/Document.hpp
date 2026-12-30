@@ -81,6 +81,7 @@ struct SoftJawsReport {
     Uuid blanks;            ///< Their blanks.
     Uuid setup;             ///< The setup that cuts them.
     ModelReplacement picks; ///< What was picked on jaws made again.
+    std::vector<std::string> warnings;
 };
 
 /// Calls `visit` on every face, edge or vertex reference of the project: operations' geometry,
@@ -318,7 +319,8 @@ private:
     /// Says of each setup of `next` whether it was worked out again.
     std::vector<bool> keepWorkedOutStocks(Project& next);
     /// Evaluates the formulas of `next` (applyFormulas), its models measured as it places them;
-    /// true when a setup's value changed.
+    /// true when a value changed that a WCS origin may be measured from: a setup's, or an
+    /// operation's or a tool's where a setup starts from what earlier ones left.
     bool applyFormulasTo(Project& next, std::vector<ProjectFormulaProblem>* problems = nullptr);
     /// Evaluates the formulas of `next` until its values settle, measuring the WCS origins again
     /// between passes (DL-0126). A setup value whose formula then fails or would still move goes

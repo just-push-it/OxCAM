@@ -269,6 +269,9 @@ Each plunge feeds in from the **Feed** height: by default just clear of the whol
 On a turned part, set **Stock** to **Remaining stock** (or only the reference of **Feed**), and each
 plunge starts just clear of the turned diameter instead.
 
+In a face groove, each plunge stops at the highest point of the part under the insert. Beside a ring
+in the groove's floor, the stock the square insert can't reach stays.
+
 A groove narrower than the insert is skipped with a warning. A part with no grooves on the chosen
 side gives an empty toolpath and a warning.
 

@@ -93,6 +93,12 @@ std::vector<int> edgeLoopOf(const Model& model, int edgeIndex, const Vec3& axis)
 /// axis lies in, or a cylinder or an extrusion along the axis.
 bool isWallFace(const Model& model, int faceIndex, const Vec3& axis);
 
+/// Points along the wall face `faceIndex` (1-based) across `axis`, half way up it, from one end to
+/// the other, each with the face's normal out of the part there: near enough that the lines between
+/// them are within 1e-4 mm of it. The last is the first where it goes all the way round. Empty when
+/// neither of the surface's parameters runs along the axis.
+std::vector<std::pair<Vec3, Vec3>> wallCourse(const Model& model, int faceIndex, const Vec3& axis);
+
 /// Whether face `faceIndex` (1-based) is a plane across `axis` (model coordinates): a floor.
 bool isFloorFace(const Model& model, int faceIndex, const Vec3& axis);
 

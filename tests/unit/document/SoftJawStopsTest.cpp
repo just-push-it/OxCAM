@@ -820,8 +820,8 @@ TEST_CASE("a jaw stays solid at a stop behind an overhang by commands and in the
                           {{"setup", setup},
                            {"keep_solid",
                             {geometryId(doc.project(), *doc.project().findModel(h.part),
-                                        GeometryKind::Face, face == 1 ? 2 : 1)}}}),
-            Error, MessageMatches(ContainsSubstring("not one of the stops")));
+                                        GeometryKind::Edge, 1)}}}),
+            Error, MessageMatches(ContainsSubstring("a face of the setup's part")));
         const Json got =
             commands::run(doc, "setup.workholding", {{"setup", setup}, {"keep_solid", {id}}});
         CHECK(got.at("soft_jaws").at("stops").at(0).at("keep_solid") == true);

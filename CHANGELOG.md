@@ -92,9 +92,27 @@ the GitHub release takes its notes from it, so every release needs its section b
   choose another start point or a smaller tool. Contours that were clear do not change
 - **With In computer, a large vertical lead no longer cuts a thin island under it** (#545). It is made
   smaller until it is clear, or left out, with the usual warning
+- **A vise in a second setup closes on what the first setup left** (#615). It closed on the block the
+  first setup started with, so its jaws were off the part by whatever had been machined away, and
+  collision checks and Avoid / trim used them there. Parallels now sit under the part too. With
+  **Jaw position** at **Manual** the opening stays as typed, with the first jaw against the part. The
+  3D view shows the stock of such a setup as the first setup left it, not as the first block. In
+  saved projects with such a setup the vise moves, and toolpaths that keep clear of it change once
+  they are regenerated. A WCS origin measured on that vise, or on a lathe's chuck holding what an
+  earlier setup left, now also follows when a formula or a pattern changes the earlier setup's cuts
 
 ### Turning
 
+- **Fixed: a boring bar rapided through the bar left behind the part** (#629). After the last pass of a
+  bore's finish, or of roughing with **Profile pass**, it now feeds toward the center at the lead feed,
+  clear of the drilled hole's edge, and rapids out from there
+- **Fixed: a turning finish dived into the bar behind the part with Past back end above 0** (#621). It
+  followed the part's back face down as steeply as the insert allows. It now goes straight on at the back
+  end's diameter, and so does roughing's profile pass, outside, in bores and with a **Z back** behind the
+  part. Behind a chamfer or a round it first goes on down until the nose is clear of the rear edge
+- **Fixed: roughing's last pass on a lathe often stopped right after it started** (#622), depending on the
+  diameter. The profile pass then took a full depth of cut along the whole length, or, with **Profile pass**
+  off, the layer stayed on the part. It now runs its full length, outside, in bores and across Z
 - **Turning operations have a Heights tab** (#449). Set the diameter the tool rapids to
   (**Clearance**) and where it starts feeding (**Feed**), measured from the stock, the part, the stock
   earlier operations left, or as a value. **Outer limit** and **Inner limit** set the largest and
@@ -134,6 +152,18 @@ the GitHub release takes its notes from it, so every release needs its section b
   The edge came out up to a nose radius too small per side, or In control sometimes too big. The pass
   now runs in at the first diameter from the part's own front, and the **Feed** is measured from there.
   A **Z front** set at the part's front is no longer refused for the stock there
+- **Fixed: a hole drilled across into a bore made the bore's passes step in and out** (#626). The finish of a
+  20 mm bore with an 8 mm cross hole was 229 lines instead of 23, and up to 0.004 mm small in diameter at
+  the hole. A roughing pass could stop at the hole and leave the bore behind it for the next pass. A
+  straight bore is now cut as it is without the hole. A tapered bore keeps the small steps
+- **Fixed: face grooving cut the point off a ring in the groove's floor** (#623). Each plunge now stops
+  at the highest point under the insert, so the ring keeps its full height. More stock stays beside it,
+  where the square insert doesn't reach
+- **Fixed: a turning finish set to In control cut into a taper or chamfer behind a tiny straight bit** (#625).
+  With 0.005 to 0.02 mm of straight diameter at the front edge, the nose was pushed into the taper behind
+  it: 0.02 mm per side at 20° with a 0.4 mm nose, more with steeper ones and bigger noses. The pass now
+  starts with the nose against the edge and the taper at once. Tapers and chamfers that start at the
+  edge cut as before
 
 ### Stock
 
@@ -232,8 +262,21 @@ the GitHub release takes its notes from it, so every release needs its section b
   its new soft jaws start with. Where the fixed jaw is cleared behind an overhang and so has no wall at a stop, OxCAM
   asks whether to keep it solid there. Scripts use `stops`, `keep_solid` and `moving_jaw` with
   `setup.workholding`
+- **The soft jaws' reliefs are listed in the workholding window** (#578), and each corner can have its own
+  size, be cut into one of its walls only so that a stop beside it stays whole, or be removed. Clicking a
+  row lights the spot up on the part, and clicking the spot selects its row; a double click turns the view to it. The list also shows where the
+  jaws are cleared behind an overhang, and **Keep solid** there no longer needs a stop. Scripts use `reliefs`
+  and `keep_solid` with `setup.workholding`
+- **You can add your own reliefs to the soft jaws** (#578). **Corner** and a click on an upright edge of the
+  part relieves the jaws there: a point of the jaw is cut off straight, an inside corner gets a round relief.
+  **Wall** and a click on a face cuts that wall deeper, all of it or **From** one distance **To** another.
+  Scripts use `reliefs` and `walls` with `setup.workholding`
 - **The setup's workholding window opens at the size and place you left it** (#593), and **Stock** and
   **Part** next to **Fit** hide them in its view, so the jaws' pockets can be seen
+- **Soft jaws are easy to see without the part** (#616). In the workholding window, with **Part** unticked,
+  the finished jaws are lighter than the vise and the background, with dark outlines, and the floor of the
+  pocket is darker than the jaw tops. With the part shown nothing changes. **Workholding** next to
+  **Stock** and **Part** shows or hides the vise and its jaws
 - **An error while generating soft jaws can be closed right away** (#593). The progress window could stay
   open on top of the message, and had to be cancelled before OK worked. The same goes for importing machine
   and workholding parts, and for exporting setup sheets

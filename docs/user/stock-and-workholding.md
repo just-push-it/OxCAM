@@ -143,7 +143,8 @@ part for its second side this way: setup 2 takes setup 1's stock, with setup 1's
 holes already in it.
 
 The simulation and rest machining start from what the earlier setups cut. On a lathe, turning
-operations start from the outline the earlier setup left.
+operations start from the outline the earlier setup left. A vise closes on what the earlier setups
+left between its jaws, and the stock sits in it on the lowest face they left.
 
 **Workholding: same as source setup** keeps the source setup's workholding, jaws and fixtures
 exactly where they closed there: the stock, the part and the workholding stay one clamped unit.
@@ -215,7 +216,7 @@ The setup page's **Workholding** row names it, or says **(none)**. A chuck that 
 has a **Jaws** row under it with the jaw set chosen. **Set up...** opens the setup's workholding
 window, **Workholding: (the setup's name)**. On its left are three boxes, on its right the stock
 held in a view with a **Fit** button, a line naming what is chosen, and any problem in red.
-**Stock** and **Part** next to **Fit** show or hide them in the view. Picking a stop for soft jaws
+**Stock**, **Part** and **Workholding** next to **Fit** show or hide them in the view. Picking a stop for soft jaws
 shows the part again. The window opens with the size, place and view you left it with.
 
 | Box | What it holds |
@@ -332,6 +333,7 @@ Use the vise in the setup that holds the finished side of the part. Its workhold
 | **Corner relief** | The diameter of the cutter whose radius the pocket's inside corners must make room for. A groove in the pocket narrower than the cutter is widened to it. 0: the corners are sharp, as on the part. |
 | **Stops** | Faces of the part that set it along the jaws, normally one end. Press **Pick** and click upright faces of the part in the view; click one again to take it out. The jaws are hidden until you press **Pick** again, change another field or generate them. **✕** removes the stops. Empty: the part can move along the jaws by the clearance. |
 | **Moving jaw** | **Part shape** cuts it to the part, as the fixed jaw. **Flat** gives it one straight wall across. A self-centring vise doesn't have this choice. |
+| **Reliefs** | Every place where the jaws are cut further than the part's outline: see [Reliefs](#reliefs). |
 | **Generate soft jaws** | Cuts the jaws. |
 
 New jaws start with the vise's own **Gap**, **Clearance** and **Corner relief** when it has them in the
@@ -378,11 +380,42 @@ because the part needs the room to move in. In a self-centring vise both jaws mo
 For a second side, pick an end that the first side finished, ideally the one the drawing measures from.
 Then pick the WCS origin on the stop's wall and on the fixed jaw's.
 
+<a id="reliefs"></a>
+**Reliefs.** Each row is one spot in the jaws. Click a row to light the spot up on the part, or click the
+spot to select its row. Double-click a row to turn the view to it.
+
+- **Corner:** a corner relieved for a cutter. It follows **Corner relief** until you give it a **Size** of its
+  own. **Into** cuts it into one wall only, and the other wall stays whole up to the corner: use it when the
+  relief would take the wall of a stop. **✕** makes the corner sharp. It stays in the list at 0, so you can type
+  a size again.
+- **Overhang:** a spot cleared so that the jaw pulls straight back. On the fixed jaw it has **Keep solid**, the
+  same setting OxCAM asks about at a stop. The face doesn't have to be a stop.
+
+- **Wall:** a wall of the jaw you relieved, **Depth** deeper. That is on top of **Clearance**: with 0.05 mm of
+  clearance and a **Depth** of 0.1 mm, the wall is 0.15 mm from the part. **From** and **To** are distances along it, from
+  the end nearest to where you clicked, and start as the whole wall. Its inside corners are rounded as the
+  cutter of **Corner relief** leaves them, or with the largest radius that goes in when the relief is too short
+  for it. The opening at the wall stays **From** to **To**. With **Corner relief** at 0 the corners are sharp.
+  **✕** removes it.
+
+To add a relief, press **Corner** or **Wall** above the list, then click the upright edge or the face on the part, and
+type the size or the depth. The jaws are hidden until you click. A corner starts at **Corner relief**, a point of the jaw and a wall at 0. Where the part goes in and the jaw has a
+point, a corner relief cuts the point off straight, and **Size** is how far it goes along each wall. **✕**
+removes a corner that you added.
+
+Where two walls of the pocket cross and the part has no edge within 1 mm, the row has the names of the two
+walls and you can't change it.
+
+If you replace the part's model, a relief follows its edge or face. One that is no longer on the part stays
+in the list, and the jaws are not generated until you select it and pick it again, or remove it. If your
+reliefs leave a jaw no upright side to hold the part by, the jaws are cut and OxCAM warns you. It also warns you when the
+jaws have no point or no wall where you added a relief, or when a corner's relief is above the jaws. One that takes all of a stop's wall is refused.
+
 **Flat moving jaw.** At each floor the wall goes straight across where the part is widest, and out both ends
 of the jaw. A round part touches it along one line only, so it is held less firmly.
 
-When you change the part, the grip depth, the gap, the clearance, the corner relief, the stops or the
-moving jaw, the jaws and the vise stay as they were cut. The setup and its operations warn that the soft jaws are out of date
+When you change the part, the grip depth, the gap, the clearance, the corner relief, the stops, a
+relief or the moving jaw, the jaws and the vise stay as they were cut. The setup and its operations warn that the soft jaws are out of date
 until you press **Generate soft jaws** again. That replaces both models, and operations keep the
 faces and edges picked on them where they are still there; OxCAM says how many were not found.
 

@@ -20,6 +20,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -453,6 +454,276 @@ TEST_CASE("roughing past the back end makes the same passes longer (#531)",
             }
         }
     }
+}
+
+TEST_CASE("turning In control finishes a back chamfer the stock ends with (#621)",
+          "[sim][lathe][turning][noseComp]") {
+    using namespace strategies;
+    using tooling::TurningSide;
+    const bool inside = GENERATE(false, true);
+    const bool away = GENERATE(false, true);
+    const double nose = GENERATE(0.4, 0.8, 1.6);
+    const double lead = GENERATE(0.5, 1.0, 2.0); // the lead-out, shorter or longer than the nose
+    const double behind = GENERATE(0.0, 0.3);    // the part, of the bar
+    INFO((inside ? "bore" : "outside") << (away ? ", away" : "") << ", nose " << nose
+                                       << ", lead-out " << lead << ", bar " << behind);
+    // Ø40, 30 long, 1 mm of chamfer at the back end and 0.4 mm of stock all along.
+    const double way = inside ? -1.0 : 1.0;
+    const double far = inside ? 40.0 : 0.0;
+    const auto solid = [&](double stock, double back) {
+        std::vector<Vec2> points{{back, far},
+                                 {0, far},
+                                 {0, 20 + way * stock},
+                                 {-29, 20 + way * stock},
+                                 {-30, 20 + way * (stock - 1)}};
+        if (back < -30) {
+            points.emplace_back(back, points.back().y());
+        }
+        Polyline outer = Polyline::fromPoints(points, true);
+        if (!outer.isCounterClockwise()) {
+            outer.reverse();
+        }
+        return Regions{{away ? tooling::mirroredInZ(outer) : outer, {}}};
+    };
+    const Regions part = solid(0.0, -30.0);
+    const Regions bar = solid(0.4, -30.0 - behind);
+    Bench b{plainInsert(nose)};
+    b.tool.insert.shape = "V";
+    TurnFinishParams p;
+    p.side = inside ? TurningSide::Inside : TurningSide::Outside;
+    p.awayFromChuck = away;
+    p.inControl = true;
+    p.backLimit = 4.0;
+    p.common.feed = lead;
+    p.common.clearance = lead + 1.0;
+    LatheStock stock(bar);
+    cut(stock, b.tool, tipPath(turnFinish({part, bar}, p, b.context()), b.tool));
+    const Regions rear = away ? rect(28, 30, 0, 60) : rect(-30, -28, 0, 60);
+    const Regions left = geom2d::subtract(geom2d::intersect(stock.profile(), rear, {1e-4}),
+                                          geom2d::offset(part, 0.005, {1e-4}), {1e-4});
+    CHECK(geom2d::totalArea(left) < 1e-4);
+    CHECK(geom2d::totalArea(geom2d::subtract(part, stock.profile(), {1e-4})) < 1e-2);
+}
+
+TEST_CASE("finishing past the back end goes straight on behind the part (#621)",
+          "[sim][lathe][turning]") {
+    using namespace strategies;
+    using tooling::TurningSide;
+    constexpr double kBack = -30.0;
+    constexpr double kPast = 5.0;
+    const bool inside = GENERATE(false, true);
+    const double chamfer = GENERATE(0.0, 1.5); // at the back end
+    const bool range = GENERATE(false, true);  // a Z back behind the part instead of Past back end
+    const bool away = GENERATE(false, true);
+    const char* insert = GENERATE("C", "V");
+    // Ø40 outside or an Ø100 bore, 60 mm of bar with 1 mm on the radius to take off.
+    const double way = inside ? -1.0 : 1.0;
+    const double far = inside ? 70.0 : 0.0;
+    const double radius = inside ? 50.0 : 20.0;
+    const double atBack = radius - way * chamfer;
+    std::vector<Vec2> outline{Vec2(kBack, far), Vec2(0, far), Vec2(0, radius)};
+    if (chamfer > 0.0) {
+        outline.emplace_back(kBack + chamfer, radius);
+    }
+    outline.emplace_back(kBack, atBack);
+    TurnGeometry g;
+    g.part = {{Polyline::fromPoints(outline, true), {}}};
+    if (!g.part[0].outer.isCounterClockwise()) {
+        std::reverse(outline.begin(), outline.end());
+        g.part = {{Polyline::fromPoints(outline, true), {}}};
+    }
+    g.stock = inside ? rect(-60, 0, 49, 70) : rect(-60, 0, 0, 21);
+    if (away) {
+        for (Regions* r : {&g.part, &g.stock}) {
+            (*r)[0].outer = tooling::mirroredInZ((*r)[0].outer);
+        }
+    }
+    const double sign = away ? -1.0 : 1.0;
+    INFO((inside ? "bore" : "outside")
+         << ", chamfer " << chamfer << (range ? ", Z back" : ", Past back end")
+         << (away ? ", away" : "") << ", insert " << insert);
+    Bench b{plainInsert(0.4)};
+    b.tool.insert.shape = insert;
+
+    // Behind the part the tip stays on the back end's own radius, all the way to the new end. The V
+    // follows the chamfer: it goes on down it until the nose is clear of the rear edge.
+    const bool follows = chamfer > 0.0 && std::string(insert) == "V";
+    const double down = follows ? 0.4 * (1.0 - std::cos(degToRad(45.0))) : 0.0;
+    const auto check = [&](const toolpath::Toolpath& tp, bool finished, bool inControl) {
+        double end = 0.0, deepest = 1e9;
+        for (const toolpath::Move& m : tipPath(tp, b.tool).moves) {
+            const double z = sign * m.end.z();
+            if (m.feedClass != toolpath::FeedClass::Cut) {
+                continue;
+            }
+            end = std::min(end, z);
+            if (z < kBack) {
+                deepest = std::min(deepest, way * (m.end.x() - atBack));
+            }
+        }
+        // In control the insert stops there, otherwise its nose's center does (radius 0.4).
+        CHECK(end < kBack - kPast + 1e-3);
+        CHECK(end > kBack - kPast - (inControl ? 0.0 : 0.4) - 1e-3);
+        CHECK(deepest > -down - 2e-3);
+        CHECK((!finished || !follows || deepest < -down + 2e-3));
+        LatheStock stock(g.stock);
+        const std::vector<Collision> rapids = cut(stock, b.tool, tipPath(tp, b.tool));
+        CHECK(rapids.empty());
+        CHECK(geom2d::totalArea(geom2d::subtract(g.part, stock.profile(), {1e-4})) < 1e-2);
+        if (finished && (follows || chamfer == 0.0)) { // nor is anything left on, up to the edge
+            const Regions rear = away ? rect(28, 30, 0, 70) : rect(-30, -28, 0, 70);
+            const Regions left = geom2d::subtract(geom2d::intersect(stock.profile(), rear, {1e-4}),
+                                                  geom2d::offset(g.part, 0.005, {1e-4}), {1e-4});
+            CHECK(geom2d::totalArea(left) < 1e-4);
+        }
+    };
+    const auto past = [&](auto& p) {
+        p.side = inside ? TurningSide::Inside : TurningSide::Outside;
+        p.awayFromChuck = away;
+        if (range) {
+            p.zRange.emplace();
+            (away ? p.zRange->front : p.zRange->back) = sign * (kBack - kPast);
+        } else {
+            p.backLimit = kPast;
+        }
+    };
+    for (const bool inControl : {false, true}) {
+        INFO("in control " << inControl);
+        TurnFinishParams finish;
+        finish.inControl = inControl;
+        past(finish);
+        check(turnFinish(g, finish, b.context()), true, inControl);
+    }
+    TurnRoughParams rough;
+    rough.profilePass = true;
+    past(rough);
+    check(turnRough(g, rough, b.context()), false, false);
+}
+
+TEST_CASE("a bore's tool feeds in across the bar behind the part (#629)", "[sim][lathe][turning]") {
+    using namespace strategies;
+    // A Ø60 bush bored Ø40, 1 mm of chamfer at its back end, with bar left behind it.
+    const double hole = GENERATE(12.0, 18.0, 19.9); // drilled 20 mm past the part, by radius
+    const double pastBack = GENERATE(0.0, 2.0);
+    const bool away = GENERATE(false, true);
+    const char* holder = GENERATE("A20S-SCLCR09", "A20S-SDUCR11");
+    const auto turned = [&](Regions r) {
+        if (away) {
+            for (geom2d::Region& region : r) {
+                region.outer = tooling::mirroredInZ(region.outer);
+            }
+        }
+        return r;
+    };
+    const Regions part =
+        turned({{Polyline::fromPoints(
+                     {Vec2(-30, 21), Vec2(-29, 20), Vec2(0, 20), Vec2(0, 30), Vec2(-30, 30)}, true),
+                 {}}});
+    const Regions left = geom2d::unite(rect(-30, 0, 19.75, 30), rect(-50, -30, hole, 30));
+    const Regions cutOff = rect(-30, 0, 19.75, 30); // no bar behind it
+    INFO("hole " << hole << ", past back end " << pastBack << (away ? ", away" : "") << ", "
+                 << holder);
+    Bench b{isoTool(holder, 0.4)};
+    if (away) {
+        b.tool.insert.hand = "L";
+    }
+    b.tool.insert.noseRadius = 0.4;
+    const auto check = [&](const auto& make) {
+        const Regions bar = turned(left);
+        const toolpath::Toolpath tp = make(TurnGeometry{part, bar});
+        LatheStock stock(bar);
+        CHECK(cut(stock, b.tool, tipPath(tp, b.tool)).empty());
+        CHECK(geom2d::totalArea(geom2d::subtract(part, stock.profile(), {1e-4})) < 1e-2);
+        // The pass itself is the one without the bar, and so is all of it where the hole is wide.
+        const toolpath::Toolpath without = make(TurnGeometry{part, turned(cutOff)});
+        const std::vector<Vec2> pass = lastCut(tp);
+        const auto out =
+            std::find_if(tp.moves.rbegin(), tp.moves.rend(), [](const toolpath::Move& m) {
+                return m.feedClass == toolpath::FeedClass::LeadOut;
+            });
+        REQUIRE(out != tp.moves.rend());
+        CHECK(out->feedRate == b.context().feeds.lead);
+        if (hole > 19.5) {
+            CHECK(out->end.x() > hole - 1.0);
+        } else if (pass.back().x() * (away ? -1.0 : 1.0) < -30.0 - 1e-3) { // past the back end
+            CHECK(out->end.z() == Approx(pass.back().x()).margin(1e-6));
+            CHECK(out->end.x() < hole);
+        }
+        if (pastBack == 0.0) {
+            const std::vector<Vec2> alone = lastCut(without);
+            REQUIRE(alone.size() == pass.size());
+            for (std::size_t k = 0; k < pass.size(); ++k) {
+                CHECK((alone[k] - pass[k]).norm() < 1e-6);
+            }
+        }
+    };
+    for (const bool inControl : {false, true}) {
+        INFO("in control " << inControl);
+        TurnFinishParams finish;
+        finish.side = tooling::TurningSide::Inside;
+        finish.awayFromChuck = away;
+        finish.inControl = inControl;
+        finish.backLimit = pastBack;
+        check([&](const TurnGeometry& g) { return turnFinish(g, finish, b.context()); });
+        finish.limits.outer = 25.0;
+        check([&](const TurnGeometry& g) { return turnFinish(g, finish, b.context()); });
+    }
+    TurnRoughParams rough;
+    rough.side = tooling::TurningSide::Inside;
+    rough.awayFromChuck = away;
+    rough.profilePass = true;
+    rough.backLimit = pastBack;
+    check([&](const TurnGeometry& g) { return turnRough(g, rough, b.context()); });
+}
+
+TEST_CASE("roughing's last pass runs its full length at any diameter (#622)",
+          "[sim][lathe][turning]") {
+    using namespace strategies;
+    const bool inside = GENERATE(false, true);
+    const bool across = GENERATE(false, true);
+    const double nose = GENERATE(0.4, 0.8);
+    const double leave = GENERATE(0.0, 0.4); // on the diameter
+    const double way = inside ? -1.0 : 1.0;
+    Bench b{plainInsert(nose)};
+    // A diameter of 20 to 30 to a shoulder at Z-20, 5 mm high, in stock as big as the shoulder.
+    std::string shortOnes;
+    for (double r = 10.0; r < 15.0; r += 0.0137) {
+        const double shoulder = r + way * 5.0;
+        const Regions part = inside
+                                 ? geom2d::unite(rect(-20, 0, r, 30), rect(-40, -20, shoulder, 30))
+                                 : geom2d::unite(rect(-20, 0, 0, r), rect(-40, -20, 0, shoulder));
+        const Regions stock = inside ? rect(-40, 0, shoulder, 30) : rect(-40, 0, 0, shoulder);
+        TurnRoughParams p;
+        p.side = inside ? tooling::TurningSide::Inside : tooling::TurningSide::Outside;
+        p.stockToLeaveX = leave;
+        p.stockToLeaveZ = 0.5 * leave;
+        p.depthOfCut = 1.5;
+        p.across = across;
+        p.profilePass = false;
+        // Every pass ends at the shoulder; across Z, on the diameter. The last lies on the other.
+        const double onDiameter = r + way * 0.5 * leave;
+        const double atShoulder = -20.0 + 0.5 * leave;
+        const double end = across ? onDiameter : atShoulder;
+        const double last = across ? atShoulder : onDiameter;
+        int passes = 0;
+        bool lastPass = false;
+        for (const toolpath::Move& m : turnRough({part, stock}, p, b.context()).moves) {
+            if (m.feedClass != toolpath::FeedClass::Cut) {
+                continue;
+            }
+            ++passes;
+            const double at = across ? m.end.x() : m.end.z();
+            lastPass = lastPass || std::abs((across ? m.end.z() : m.end.x()) - last) < 1e-3;
+            if (std::abs(at - end) > 0.02) {
+                shortOnes += " r" + std::to_string(r) + ":" + std::to_string(at);
+            }
+        }
+        CHECK(passes >= 3);
+        CHECK(lastPass);
+    }
+    INFO((inside ? "bore" : "outside")
+         << (across ? ", across" : ", along") << ", nose " << nose << ", leave " << leave);
+    CHECK(shortOnes == "");
 }
 
 TEST_CASE("stock to leave moves the whole profile by its diameter and Z values (#605)",
@@ -1383,6 +1654,232 @@ TEST_CASE("a cut down to a curved bore bottom stays out of it (#611)",
     CHECK(inPart < 5e-3);
     CHECK(backwards < 5e-3);
     CHECK(centre.back().y() == Approx(0.0).margin(0.02));
+}
+
+TEST_CASE("a face groove keeps the top of a ring in its floor (#623)", "[sim][lathe][turning]") {
+    using namespace strategies;
+    std::vector<Vec2> round;
+    for (int k = 0; k <= 24; ++k) {
+        const double a = kPi * k / 24.0;
+        round.emplace_back(-1.5 * std::cos(a), -5.0 + 3.0 * std::sin(a));
+    }
+    // (Radius from the ring's middle, Z).
+    const auto [shape, ring] = GENERATE_REF(table<std::string, std::vector<Vec2>>(
+        {{"pointed", {{-1.5, -5}, {0, -2}, {1.5, -5}}},
+         {"pointed, one side steeper", {{-2.5, -5}, {0, -2}, {0.5, -5}}},
+         {"rounded", round},
+         {"flat topped", {{-1.5, -5}, {-0.5, -2}, {0.5, -2}, {1.5, -5}}}}));
+    const double middle = GENERATE(13.0, 14.2, 15.0);
+    const double width = GENERATE(2.0, 3.0, 4.0);
+    // In radius and along Z.
+    const auto [across, along] = GENERATE(values<std::pair<double, double>>(
+        {{0.0, 0.0}, {0.2, 0.2}, {0.5, 0.1}, {0.1, 0.6}, {-0.2, -0.2}, {-0.3, 0.2}, {0.2, -0.3}}));
+    INFO(shape << ", middle " << middle << ", insert " << width << ", leave " << across << ", "
+               << along);
+    std::vector<Vec2> surface{{0, 0}, {10, 0}, {10, -5}}; // (radius, Z), from the axis out
+    for (const Vec2& q : ring) {
+        surface.emplace_back(middle + q.x(), q.y());
+    }
+    for (const Vec2& q : {Vec2(20, -5), Vec2(20, 0), Vec2(25, 0)}) {
+        surface.push_back(q);
+    }
+    std::vector<Vec2> outline{{-20, 0}};
+    for (const Vec2& q : surface) {
+        outline.emplace_back(q.y(), q.x());
+    }
+    outline.emplace_back(-20, 25);
+    const Regions part{{Polyline::fromPoints(outline, true), {}}};
+    Bench b{groovingInsert()};
+    b.tool.insert.width = width;
+    TurnGrooveParams p;
+    p.side = tooling::TurningSide::Face;
+    p.stockToLeaveX = 2.0 * across;
+    p.stockToLeaveZ = along;
+    LatheStock stock(rect(-20, 0, 0, 25));
+    const auto tp = turnGroove({part, stock.profile()}, p, b.context());
+    CHECK(tp.warnings.empty());
+    CHECK(cut(stock, b.tool, tp).empty());
+
+    // The front of the part, and of the stock, at a radius.
+    const auto highest = [](const std::vector<Vec2>& line, double r) {
+        double z = -20.0;
+        for (std::size_t i = 0; i + 1 < line.size(); ++i) {
+            const Vec2& a = line[i];
+            const Vec2& c = line[i + 1];
+            if (std::min(a.x(), c.x()) <= r && r <= std::max(a.x(), c.x()) && a.x() != c.x()) {
+                z = std::max(z, a.y() + (r - a.x()) / (c.x() - a.x()) * (c.y() - a.y()));
+            }
+        }
+        return z;
+    };
+    std::vector<Vec2> left;
+    for (const geom2d::Region& r : stock.profile()) {
+        for (const Vec2& q : r.outer.discretize(1e-3)) {
+            left.emplace_back(q.y(), q.x());
+        }
+        left.push_back(left.front());
+    }
+    double deepest = 0.0;
+    for (double r = 10.0 + across + 0.0137; r < 20.0 - across; r += 0.0137) {
+        double asked = highest(surface, r);
+        for (int k = -20; k <= 20; ++k) {
+            const double beside = highest(surface, r + k / 20.0 * across);
+            asked = across > 0.0 ? std::max(asked, beside) : std::min(asked, beside);
+        }
+        deepest = std::max(deepest, asked + along - highest(left, r));
+    }
+    CHECK(deepest < 5e-3);
+    if (across >= 0.0) {
+        CHECK(highest(left, middle + 1e-4) == Approx(-2.0 + along).margin(5e-3));
+    }
+}
+
+TEST_CASE("a finish under size along Z starts at the same diameter by any amount (#625)",
+          "[sim][lathe][turning]") {
+    using namespace strategies;
+    // A front face, a straight bit and a steep taper: moved along Z as one, whatever the amount.
+    const bool outside = GENERATE(true, false);
+    const double nose = GENERATE(0.2, 0.8);
+    const double way = outside ? 1.0 : -1.0;
+    const double off = outside ? 0.0 : 40.0;
+    Bench b{plainInsert(nose)};
+    b.tool.insert.shape = "V";
+    std::string others;
+    for (const double slope : {55.0, 65.0, 75.0, 80.0, 85.0, 87.0}) {
+        for (const double bit : {0.0, 0.02, 0.05, 0.1, 0.15}) {
+            const double back = -bit - 2.0 / std::tan(degToRad(slope));
+            std::vector<Vec2> points{Vec2(-30, off), Vec2(0, off), Vec2(0, 20.0)};
+            if (bit > 0.0) {
+                points.emplace_back(-bit, 20.0);
+            }
+            points.emplace_back(back, 20.0 + way * 2.0);
+            points.emplace_back(-30, 20.0 + way * 2.0);
+            if (!outside) {
+                std::reverse(points.begin(), points.end());
+            }
+            const Regions part{{Polyline::fromPoints(points, true), {}}};
+            const Regions stock = outside ? rect(-60, 0, 0, 26) : rect(-60, 0, 14, 40);
+            std::optional<double> start;
+            for (const double along : {-0.02, -0.025, -0.03, -0.035, -0.04, -0.05, -0.1, -0.3}) {
+                TurnFinishParams p;
+                p.side = outside ? tooling::TurningSide::Outside : tooling::TurningSide::Inside;
+                p.stockToLeaveZ = along;
+                const toolpath::Toolpath tp = turnFinish({part, stock}, p, b.context());
+                const auto first = std::ranges::find_if(tp.moves, [](const toolpath::Move& m) {
+                    return m.feedClass == toolpath::FeedClass::Cut;
+                });
+                REQUIRE(first != tp.moves.end());
+                start = start.value_or(first->end.x());
+                if (std::abs(first->end.x() - *start) > 0.005) {
+                    others += " " + std::to_string(slope) + "/" + std::to_string(bit) + "/" +
+                              std::to_string(along) + ":" + std::to_string(first->end.x());
+                }
+            }
+        }
+    }
+    INFO((outside ? "outside" : "bore") << ", nose " << nose);
+    CHECK(others == "");
+}
+
+TEST_CASE("in control a tiny straight bit in front of a taper is not cut into (#625)",
+          "[sim][lathe][turning][noseComp]") {
+    using namespace strategies;
+    // The straight bit at the front, or none, and the taper or chamfer behind it (0: a 1 mm round).
+    // Up to about the nose the corner is out of its reach, beyond that it isn't.
+    const double bit = GENERATE(0.0, 0.005, 0.01, 0.015, 0.02, 0.05, 0.2, 0.4, 1.3);
+    const double slope = GENERATE(0.0, 10.0, 20.0, 45.0, 75.0);
+    const double nose = GENERATE(0.4, 1.2);
+    const bool outside = GENERATE(true, false);
+    const bool away = GENERATE(false, true);
+    const double way = outside ? 1.0 : -1.0;
+    const double length = 20.0;
+    const bool round = slope == 0.0;
+    const double run = round ? 1.0 : std::min(4.0, 2.0 / std::tan(degToRad(slope)));
+    const double height = round ? 1.0 : run * std::tan(degToRad(slope));
+    const auto at = [&](double z, double smaller) { // z from the end the pass starts at
+        return Vec2(away ? -length - z : z, 20.0 - way * smaller);
+    };
+    const double off = outside ? 0.0 : 40.0;
+    std::vector<Vec2> points{{at(-length, 0).x(), off}, {at(0, 0).x(), off}, at(0, height)};
+    if (bit > 0.0) {
+        points.push_back(at(-bit, height));
+    }
+    for (int k = 1; round && k < 60; ++k) {
+        const double a = degToRad(90.0 * k / 60.0);
+        points.push_back(at(-bit - 1.0 + std::cos(a), 1.0 - std::sin(a)));
+    }
+    points.push_back(at(-bit - run, 0));
+    points.push_back(at(-length, 0));
+    if (outside == away) {
+        std::reverse(points.begin(), points.end());
+    }
+    const Regions part{{Polyline::fromPoints(points, true), {}}};
+    // Roughed and faced: 0.5 mm is left on.
+    const Regions bar =
+        geom2d::intersect(geom2d::offset(part, 0.5, {1e-3}), rect(-length, 0, 0, 40), {1e-3});
+    Bench b{isoTool(outside ? "SVJBR2525M16" : "A20S-SVUBR11", nose)};
+    if (away) {
+        b.tool.insert.hand = "L";
+    }
+    // How far out of the material the surface is, from the front back.
+    const auto surface = [&](const Regions& regions) {
+        std::vector<std::vector<Vec2>> lines;
+        for (const auto& region : regions) {
+            lines.push_back(region.outer.discretize(5e-4));
+        }
+        std::vector<double> out;
+        for (double z = -0.0047; z > -run - 1.5; z -= 0.0107) {
+            const double x = at(z, 0).x();
+            double outermost = -1e9;
+            for (const std::vector<Vec2>& line : lines) {
+                for (std::size_t k = 0; k < line.size(); ++k) {
+                    const Vec2& p = line[k];
+                    const Vec2& q = line[(k + 1) % line.size()];
+                    if (p.x() != q.x() && (p.x() - x) * (q.x() - x) <= 0.0) {
+                        const double t = (x - p.x()) / (q.x() - p.x());
+                        outermost = std::max(outermost, way * (p.y() + t * (q.y() - p.y())));
+                    }
+                }
+            }
+            out.push_back(outermost);
+        }
+        return out;
+    };
+    const auto finished = [&](bool inControl, double along) {
+        TurnFinishParams p;
+        p.side = outside ? tooling::TurningSide::Outside : tooling::TurningSide::Inside;
+        p.inControl = inControl;
+        p.awayFromChuck = away;
+        p.stockToLeaveZ = along;
+        LatheStock stock(bar);
+        cut(stock, b.tool, tipPath(turnFinish({part, stock.profile()}, p, b.context()), b.tool));
+        return surface(stock.profile());
+    };
+    const auto most = [](const std::vector<double>& a, const std::vector<double>& c) {
+        double by = 0.0;
+        for (std::size_t k = 0; k < a.size(); ++k) {
+            by = std::max(by, a[k] - c[k]);
+        }
+        return by;
+    };
+    INFO((round ? "round" : std::to_string(slope) + " degrees")
+         << " behind " << bit << " mm, nose " << nose << (outside ? "" : ", in a bore")
+         << (away ? ", away" : ""));
+    CHECK(most(surface(part), finished(true, 0.0)) < 2e-3);
+    // Stock to leave (Z) makes and moves such a bit too: never deeper than in the computer.
+    for (const double along : {0.0, -0.001, -0.002, -0.003, -0.004, -0.005, -0.0075, -0.01, -0.0125,
+                               -0.015, -0.02, -0.025, -0.03, -0.035, -0.04, -0.045, -0.05}) {
+        const std::vector<double> inComputer = finished(false, along);
+        const std::vector<double> inControl = finished(true, along);
+        INFO("Stock to leave (Z) " << along);
+        CHECK(most(inComputer, inControl) < 0.01);
+        if (along == 0.0) { // nor is more left on, but for the wider rounds
+            CHECK(most(inControl, inComputer) < 0.03);
+        }
+        if (bit > 0.02) {
+            break; // far longer than what (Z) moves it by
+        }
+    }
 }
 
 TEST_CASE("a finish under size along Z starts from the part's front (#619)",

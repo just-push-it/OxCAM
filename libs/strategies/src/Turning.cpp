@@ -523,6 +523,41 @@ std::optional<double> stockBehind(const TurnGeometry& g, const tooling::TurningS
     return top;
 }
 
+/// Where a bore's pass ends at programmed point `e` behind the part, with stock standing there
+/// around a narrower hole: the radius the programmed point has to be fed in to, at the same Z,
+/// until the whole insert is `gap` off that stock. nullopt when it is clear at radius `leaves`,
+/// where the pass leaves without that.
+std::optional<double> clearOfBarBehind(const TurnGeometry& g, const tooling::TurningShape& shape,
+                                       const Vec2& e, double leaves, double gap) {
+    const double back = boundsOf(g.part).min.x();
+    const double reach = reachBehind(shape);
+    if (leftOf(g).empty() || e.x() > back + 1e-6 || back - e.x() + reach < 1e-3) {
+        return std::nullopt; // at the part's back end it only touches the bar
+    }
+    const LoopSet left = loopsOf(leftOf(g));
+    const LoopSet insert = loopsOf({{shape.outline, {}}}, 1e-3);
+    // Where either changes along Z, and in between: the hole there, and how far in from the
+    // programmed point the insert's edge is.
+    std::vector<double> zs = samplesIn(left, e.x() - reach, back);
+    for (const Vec2& q : insert.front()) {
+        if (e.x() + q.x() < back) {
+            zs.push_back(e.x() + q.x());
+        }
+    }
+    double in = kInf;
+    for (const double z : zs) {
+        const double hole = innerAt(left, z);
+        const auto edge = scanLine(insert, 0, z - e.x());
+        if (std::isfinite(hole) && !edge.empty()) {
+            in = std::min(in, hole - edge.back().second);
+        }
+    }
+    if (in > leaves - 1e-3) {
+        return std::nullopt;
+    }
+    return std::max(0.0, in - gap);
+}
+
 } // namespace
 
 std::vector<Vec2> noseCentrePath(const Regions& part, double rn, double trailingAngle, double zBack,
@@ -597,6 +632,69 @@ Regions beyondEnvelope(const Regions& part, TurningSide side, double zBack, doub
     return {{std::move(outline), {}}};
 }
 
+/// `body` going on behind its back end `partBack` at the diameter it has there, for a pass whose
+/// nose centre (In control: the program) runs to `zEnd` behind it: that goes straight on, not down
+/// the back face. Behind a chamfer or a round it goes on down first, until nothing but the rear
+/// edge touches the nose: a corner at the edge would keep the nose off the end of the chamfer.
+Regions onBehind(const Regions& body, TurningSide side, double partBack, double zEnd, double rn,
+                 const tooling::TurningShape& shape) {
+    constexpr double overlap = 1e-4;
+    if (body.empty() || zEnd >= partBack - 1e-9) {
+        return body;
+    }
+    const geom2d::Aabb2 bounds = boundsOf(body);
+    const LoopSet loops = loopsOf(body);
+    const bool od = side == TurningSide::Outside;
+    const double back = bounds.min.x();
+    const double radius = od ? outerAt(loops, back + 1e-6) : innerAt(loops, back + 1e-6);
+    if (!std::isfinite(radius) || radius < overlap) {
+        return body; // a blind bore: there is none behind its bottom
+    }
+    // Where the nose, on its way round the rear edge, comes to touch only that; or its trailing
+    // edge, held off by the part, gets past the end. A square end's nose touches only it on top.
+    const double way = od ? 1.0 : -1.0;
+    const double angle = std::clamp(shape.trailingAngle, 0.0, degToRad(89.0));
+    const double last = rn * std::sin(angle);
+    double drop = 0.0, slope = 0.0;
+    Vec2 before(-kInf, 0.0);
+    for (const Vec2& c :
+         noseCentrePath(body, rn, shape.trailingAngle, back - 2.0 * rn, side, shape.leadAngle)) {
+        const Vec2 off(back - c.x(), way * (c.y() - radius));
+        if (!std::isfinite(off.y())) {
+            continue;
+        }
+        if (off.norm() < rn + 1e-5) {
+            if (off.x() > 1e-5 && off.y() > 0.0) {
+                drop = rn - off.y();
+                slope = off.x() / off.y();
+            }
+            break;
+        }
+        if (off.x() >= last) {
+            const double t = (last - before.x()) / std::max(off.x() - before.x(), 1e-12);
+            drop = std::isfinite(before.x()) ? rn - before.y() - t * (off.y() - before.y()) : 0.0;
+            slope = std::tan(angle);
+            break;
+        }
+        before = off;
+    }
+    const double level = drop > 1e-5 ? std::max(radius - way * drop, overlap) : radius;
+    // Well past the end, for passes worked out further than they run.
+    const double far = zEnd - 10.0 * std::max(1.0, rn);
+    const double inside = od ? 0.0 : bounds.max.y();
+    std::vector<Vec2> points{Vec2(back + overlap, inside), Vec2(back + overlap, radius)};
+    if (level != radius) {
+        points.emplace_back(back, radius);
+        points.emplace_back(back - std::abs(radius - level) / slope, level);
+    }
+    points.emplace_back(far, level);
+    points.emplace_back(far, inside);
+    if (!od) {
+        std::reverse(points.begin(), points.end());
+    }
+    return geom2d::unite(body, {{geom2d::Polyline::fromPoints(points, true), {}}}, {1e-3});
+}
+
 /// What a nose of radius `rn` sweeps with its centre on `centre` (from the front back) and anywhere
 /// on the open side of it: above it outside, towards the axis inside. `top` lies above everything.
 Regions noseReach(const std::vector<Vec2>& centre, double rn, bool od, double top) {
@@ -655,6 +753,34 @@ std::vector<ThickPlace> thickPlaces(const Regions& stock, double least) {
 } // namespace
 
 namespace {
+
+/// `loop` without its hairs, where it runs out and back along the same line. A union rounds where
+/// two edges cross, and a face shared by two of its shapes can keep one that is no wider than that.
+std::vector<Vec2> withoutHairs(std::vector<Vec2> loop) {
+    constexpr double kWidth = 3e-6; // the clipping's grid is about 1e-6
+    const auto off = [](const Vec2& p, const Vec2& a, const Vec2& b) {
+        const Vec2 along = b - a;
+        const double t = (p - a).dot(along) / std::max(along.squaredNorm(), 1e-24);
+        return (p - a - std::clamp(t, 0.0, 1.0) * along).norm();
+    };
+    for (std::size_t i = 0, kept = 0; loop.size() > 3 && kept < loop.size();) {
+        const std::size_t n = loop.size();
+        i %= n;
+        const Vec2& before = loop[(i + n - 1) % n];
+        const Vec2& tip = loop[i];
+        const Vec2& after = loop[(i + 1) % n];
+        if ((before - tip).dot(after - tip) > 0.0 &&
+            std::min(off(after, before, tip), off(before, tip, after)) < kWidth) {
+            loop.erase(loop.begin() + static_cast<std::ptrdiff_t>(i));
+            i = (i + n - 2) % (n - 1); // the point before it may be a tip now
+            kept = 0;
+        } else {
+            ++i;
+            ++kept;
+        }
+    }
+    return loop;
+}
 
 /// What the profile of `part` on `side` encloses, with every surface of it moved out of the
 /// material by `across` in radius and by `along` in Z whatever its angle, as a control's U and W
@@ -723,7 +849,7 @@ Regions movedProfile(const Regions& part, TurningSide side, double across, doubl
     }
     Regions out;
     for (const geom2d::Region& r : moved) {
-        std::vector<Vec2> points = r.outer.discretize(1e-4);
+        std::vector<Vec2> points = withoutHairs(r.outer.discretize(1e-4));
         for (Vec2& q : points) {
             q.y() = (od ? 1.0 : -1.0) * (q.y() + across);
         }
@@ -923,15 +1049,15 @@ std::vector<Vec2> fromFront(std::vector<Vec2> centre, double front) {
     return out;
 }
 
-/// `profile` (from the front back) as a control that offsets it by a nose of radius `rn` can follow
-/// it. Where the nose does not fit, in a corner tighter than it or a narrow groove, a round joins
-/// the two stretches it touches there, wide enough for the nose. It never enters the part: a
-/// control with a smaller nose set, or none, does not cut in there. The rest is left as it is,
-/// point for point. `wider` is the centre path of a slightly larger nose, `rw`, over the same
-/// stretch: the rounds are its, so that their moves keep some length once they are offset. `dir`: 1
-/// outside, -1 in a bore.
-std::vector<Vec2> withinReach(std::vector<Vec2> profile, double rn, const std::vector<Vec2>& wider,
-                              double rw, double dir) {
+/// `profile` (from the front back) with its corners as a nose of radius `rn` reaches them. Where
+/// the nose does not fit, in a corner tighter than it or a narrow groove, a round joins the two
+/// stretches it touches there, wide enough for the nose. It never enters the part: a control with a
+/// smaller nose set, or none, does not cut in there. The rest is left as it is, point for point.
+/// `wider` is the centre path of a slightly larger nose, `rw`, over the same stretch: the rounds
+/// are its, so that their moves keep some length once they are offset. `dir`: 1 outside, -1 in a
+/// bore.
+std::vector<Vec2> cornersReached(std::vector<Vec2> profile, double rn,
+                                 const std::vector<Vec2>& wider, double rw, double dir) {
     constexpr double kFits = 5e-3; // the offset's and the chords' tolerances
     constexpr double kStep = 0.2;  // of a round, the longest moves once they are offset
     if (profile.size() < 2) {
@@ -1160,6 +1286,104 @@ std::vector<Vec2> withinReach(std::vector<Vec2> profile, double rn, const std::v
     return out;
 }
 
+/// `profile` (from the front back) as a control that offsets it by a nose of radius `rn` can follow
+/// it: its corners as the nose reaches them (`cornersReached`, with the same arguments). Where a
+/// first stretch shorter than the nose leads into a taper, a chamfer or a round, the control would
+/// still push the nose into it. The nose then starts against the front edge and what is behind it
+/// at once, and the program goes round it from the one to the other (#625).
+std::vector<Vec2> withinReach(std::vector<Vec2> profile, double rn, const std::vector<Vec2>& wider,
+                              double rw, double dir) {
+    std::vector<Vec2> out = cornersReached(profile, rn, wider, rw, dir);
+    if (profile.size() < 3 || out.size() < 2) {
+        return out;
+    }
+    const Vec2 edge = profile[0];
+    // A control can follow the pass when no inside corner near the edge takes more off its moves,
+    // once they are offset, than they have.
+    std::vector<Vec2> pass; // without the points it has twice, which have no direction
+    for (const Vec2& q : out) {
+        if (pass.empty() || (q - pass.back()).norm() > 1e-6) {
+            pass.push_back(q);
+        }
+    }
+    const auto takes = [&](std::size_t k) {
+        if (k == 0 || k + 1 >= pass.size()) {
+            return 0.0;
+        }
+        const Vec2 to = (pass[k] - pass[k - 1]).normalized();
+        const Vec2 off = (pass[k + 1] - pass[k]).normalized();
+        const double turn = dir * std::atan2(to.x() * off.y() - to.y() * off.x(), to.dot(off));
+        return turn < 0.0 ? rn * std::tan(std::abs(turn) / 2.0) : 0.0;
+    };
+    bool follows = true;
+    for (std::size_t k = 0; k + 1 < pass.size() && (pass[k] - edge).norm() < 2.0 * rw; ++k) {
+        follows = follows && takes(k) + takes(k + 1) <= (pass[k + 1] - pass[k]).norm() + 1e-6;
+    }
+    const Vec2 leg0 = profile[1] - edge;
+    if (follows || leg0.norm() > rw || leg0.norm() < 1e-9) {
+        return out;
+    }
+    // Out of the part, square to a stretch.
+    const auto squareTo = [&](const Vec2& along) {
+        return Vec2(dir * Vec2(along.y(), -along.x()));
+    };
+    // Whether a nose centred there clears the whole profile.
+    const auto clear = [&](const Vec2& nose) {
+        for (std::size_t j = 0; j + 1 < profile.size(); ++j) {
+            const Vec2 leg = profile[j + 1] - profile[j];
+            const double t = std::clamp((nose - profile[j]).dot(leg) / leg.squaredNorm(), 0.0, 1.0);
+            if ((nose - profile[j] - t * leg).norm() < rw - 1e-6) {
+                return false;
+            }
+        }
+        return true;
+    };
+    // The program round the nose from the edge to where it touches the part, and on from there.
+    const auto from = [&](const Vec2& nose, const Vec2& touch, std::size_t next) {
+        const Vec2 n0 = (nose - edge).normalized(), n1 = (nose - touch).normalized();
+        const double round = std::acos(std::clamp(n0.dot(n1), -1.0, 1.0));
+        const int moves = std::max(1, static_cast<int>(std::ceil(round / 0.15)));
+        std::vector<Vec2> start{edge};
+        for (int k = 1; k < moves; ++k) {
+            start.push_back(nose - rw * (Eigen::Rotation2Dd(-dir * round * k / moves) * n0));
+        }
+        std::vector<Vec2> rest{touch};
+        rest.insert(rest.end(), profile.begin() + static_cast<std::ptrdiff_t>(next), profile.end());
+        rest = cornersReached(rest, rn, wider, rw, dir);
+        start.insert(start.end(), rest.begin(), rest.end());
+        return start;
+    };
+    for (std::size_t j = 1; j + 1 < profile.size(); ++j) {
+        // Against the edge and a point of the profile (a round's are its chords' ends),
+        const Vec2 across = profile[j] - edge;
+        const double half = across.norm() / 2.0;
+        if (j > 1 && half > 1e-9 && half < rw) {
+            const Vec2 nose = edge + across / 2.0 +
+                              std::sqrt(rw * rw - half * half) * squareTo(across.normalized());
+            if (clear(nose)) {
+                return from(nose, profile[j], j + 1);
+            }
+        }
+        // or against the edge and a stretch of it.
+        const Vec2 leg = profile[j + 1] - profile[j];
+        const Vec2 along = leg.normalized();
+        const double above = (edge - profile[j]).dot(squareTo(along));
+        if (above <= 0.0 || above >= rw) {
+            continue;
+        }
+        const double t = (edge - profile[j]).dot(along) + std::sqrt(above * (2.0 * rw - above));
+        if (t < 0.0 || t > leg.norm()) {
+            continue;
+        }
+        const Vec2 touch = profile[j] + t * along;
+        const Vec2 nose = touch + rw * squareTo(along);
+        if (clear(nose)) {
+            return from(nose, touch, j + 1);
+        }
+    }
+    return out;
+}
+
 /// `path` (from the front back) up to `end`: that point where the path has it, or else its Z.
 std::vector<Vec2> upTo(const std::vector<Vec2>& path, const Vec2& end) {
     std::vector<Vec2> out;
@@ -1384,14 +1608,21 @@ std::optional<ShortEnd> shortEnd(const std::vector<Vec2>& run, const Vec2& off, 
     double stop = end.x();
     if (!down) {
         // A pass that stops with the stock, past the part's end: far enough to finish that too.
-        for (std::size_t k = last; k > 0; --k) {
-            if (path[k].x() > partEnd - 1e-3) {
-                if (path[k].x() < partEnd + 1e-3) {
-                    const double needs = path[k].x() + rn * square(way(k - 1)).x() - rn;
-                    stop = std::min(stop, std::max(needs, zBack));
-                }
-                break;
+        for (std::size_t k = last + 1; k-- > 0;) {
+            if (path[k].x() < partEnd - 1e-3) {
+                continue;
             }
+            // The part ends at this point, or on the way to the next: the pass goes on behind it.
+            const bool here = path[k].x() < partEnd + 1e-3;
+            if (here ? k > 0 : path[k + 1].x() < partEnd - 1e-3) {
+                const double over = rn * square(way(here ? k - 1 : k)).x();
+                const double needs = std::max((here ? path[k].x() : partEnd) + over - rn, zBack);
+                // Behind a square end the pass goes on a hair past stock that ends with the part.
+                const bool hair =
+                    std::abs(over) < 1e-6 && end.x() > zBack + 1e-6 && end.x() > needs - 0.0225;
+                stop = hair ? needs : std::min(stop, needs);
+            }
+            break;
         }
     }
     const auto left = [&](const Vec2& centre) {
@@ -1447,6 +1678,15 @@ std::optional<ShortEnd> shortEnd(const std::vector<Vec2>& run, const Vec2& off, 
         }
     }
     return std::nullopt; // the whole pass is shorter than the nose, not along a bore's bottom
+}
+
+/// The radius a bore's lead-out from `e` ends at: `leaves`, or further in, clear of the bar behind
+/// the part. `compensated`: the control still holds the nose a nose radius off that point.
+double feedsInTo(const TurnGeometry& g, const tooling::TurningShape& shape, const Vec2& e,
+                 double leaves, double gap, bool compensated) {
+    const double nose = compensated ? shape.noseRadius : 0.0;
+    const auto in = clearOfBarBehind(g, shape, e, leaves + nose, gap + nose);
+    return in ? std::min(leaves, *in) : leaves;
 }
 
 /// One stretch of a profile between the limits: down on to it (up in a bore) from clear of the
@@ -1530,6 +1770,10 @@ void followRun(toolpath::PathBuilder& b, const Context& ctx, const TurnGeometry&
         e = ends->tip;
         away = od ? Vec2(e.x(), std::max(ends->off.y(), offFrom(e).y())) : ends->off;
     }
+    if (!od && std::abs(away.x() - e.x()) < 1e-6) {
+        away.y() = feedsInTo(g, shape, e, away.y(), h.gap,
+                             tp.compensation != toolpath::Compensation::None && !ends);
+    }
     const std::vector<Vec2>& pass = ends ? ends->run : run;
     b.feed(at(pass.front().x(), pass.front().y()), FeedClass::LeadIn, ctx.feeds.lead);
     for (std::size_t k = 1; k < pass.size(); ++k) {
@@ -1601,6 +1845,10 @@ toolpath::Toolpath turnFace(const TurnGeometry& g, const TurnFaceParams& p, cons
     b.rapid(tp.start);
     return tp;
 }
+
+/// How far off the allowance a roughing pass is taken to run [mm], so that the last one, exactly
+/// along it, is not stopped by it: well over the 5e-7 the outlines are exact to (#622).
+constexpr double kOffAllowance = 1e-5;
 
 toolpath::Toolpath turnRough(const TurnGeometry& g, const TurnRoughParams& p, const Context& ctx) {
     if (p.awayFromChuck) {
@@ -1802,7 +2050,7 @@ toolpath::Toolpath turnRough(const TurnGeometry& g, const TurnRoughParams& p, co
         const LoopSet left = loopsOf(leftOf(g));
         for (const double z : depthLevels(mb.max.x(), mb.min.x(), p.depthOfCut)) {
             ctx.cancel.throwIfCancelled();
-            const double centre = z + rn + 1e-7;
+            const double centre = z + rn + kOffAllowance;
             for (const auto& [lo, hi] : scanLine(keepLoops, 0, centre)) {
                 stopRadius = od ? std::max(stopRadius, hi - rn) : std::min(stopRadius, lo + rn);
             }
@@ -1854,7 +2102,7 @@ toolpath::Toolpath turnRough(const TurnGeometry& g, const TurnRoughParams& p, co
     for (const double x : levels) {
         ctx.cancel.throwIfCancelled();
         // Just off the allowance boundary, so a final pass exactly on it is not blocked.
-        const double centre = x + dir * (rn + 1e-7);
+        const double centre = x + dir * (rn + kOffAllowance);
         double zEnd = zBack;
         for (const auto& [lo, hi] : scanLine(keepLoops, 1, centre)) {
             if (hi - rn > zEnd) {
@@ -1903,10 +2151,11 @@ toolpath::Toolpath turnRough(const TurnGeometry& g, const TurnRoughParams& p, co
     }
     // Profile pass along the allowance: removes the steps the level passes leave (at most one
     // depth of cut thick) so the finish pass meets a uniform allowance.
+    double way = rClear; // out of the cut after the last pass
     if (p.profilePass) {
-        std::vector<Vec2> centre =
-            noseCentrePath(body, rn, shape.trailingAngle,
-                           od ? std::max(zBack, g.backStop + rn) : zBack, p.side, shape.leadAngle);
+        std::vector<Vec2> centre = noseCentrePath(
+            onBehind(body, p.side, pb.min.x(), zBack, rn, shape), rn, shape.trailingAngle,
+            od ? std::max(zBack, g.backStop + rn) : zBack, p.side, shape.leadAngle);
         std::erase_if(centre, [](const Vec2& q) { return !std::isfinite(q.y()) || q.y() < -1e6; });
         // A Z back is the user's: the pass runs to it whatever stock is there. The full part stops
         // where the stock ends.
@@ -1962,13 +2211,21 @@ toolpath::Toolpath turnRough(const TurnGeometry& g, const TurnRoughParams& p, co
             const Vec2 e = prog.back();
             if (const auto behind = od ? stockBehind(g, shape, e) : std::nullopt) {
                 b.feed(at(e.x(), *behind + clear), FeedClass::LeadOut, ctx.feeds.lead);
+            } else if (const auto in =
+                           od ? std::nullopt
+                              : clearOfBarBehind(g, shape, e, e.y() - p.retract, clear)) {
+                // The way out's own radius when it is there but for the outline's rounding.
+                const double to = *in < rClear + 0.01 ? std::min(rClear, *in) : *in;
+                b.feed(at(e.x(), to), FeedClass::LeadOut, ctx.feeds.lead);
+                way = std::min(rClear, to);
             } else {
                 b.feed(at(e.x() + p.retract, std::max(e.y() + dir * p.retract, od ? e.y() : 0.0)),
                        FeedClass::LeadOut, ctx.feeds.lead);
             }
         }
     }
-    b.rapid(at(b.position().z(), rClear));
+    b.rapid(at(b.position().z(), way));
+    b.rapid(at(zClear, way));
     b.rapid(at(zClear, rClear));
     if (fromHere) {
         b.rapid(at(clearFront.at, rClear));
@@ -2097,6 +2354,7 @@ toolpath::Toolpath turnFinish(const TurnGeometry& g, const TurnFinishParams& p,
         // There is still metal in front of the moved profile (#619).
         body = toFront(body, pb.max.x(), p.side);
     }
+    body = onBehind(body, p.side, pb.min.x(), zBack, rn, shape);
     sayClosed(g, p.side, p.stockToLeaveZ, zBack - offset, rangeFront, p.limits, tp);
     std::vector<Vec2> centre =
         noseCentrePath(body, offset, shape.trailingAngle, zBack, p.side, shape.leadAngle);
@@ -2328,6 +2586,9 @@ toolpath::Toolpath turnFinish(const TurnGeometry& g, const TurnFinishParams& p,
         off = od ? Vec2(ends->off.x(), std::max(ends->off.y(), offFrom(ends->tip).y())) : ends->off;
         prog = ends->run;
     }
+    if (const Vec2 e = ends ? ends->tip : prog.back(); !od && std::abs(off.x() - e.x()) < 1e-6) {
+        off.y() = feedsInTo(g, shape, e, off.y(), lead, p.inControl && !ends);
+    }
     b.feed(at(prog.front().x(), prog.front().y()), FeedClass::LeadIn, ctx.feeds.lead);
     for (std::size_t k = 1; k < prog.size(); ++k) {
         b.feed(at(prog[k].x(), prog[k].y()), FeedClass::Cut, ctx.feeds.cut);
@@ -2466,27 +2727,16 @@ toolpath::Toolpath faceGrooves(const TurnGeometry& g, const TurnGrooveParams& p,
         positions.push_back(lo);
         for (const double r : positions) {
             ctx.cancel.throwIfCancelled();
-            // The highest within what is left on the walls of it.
+            // The highest within what is left on the walls of it, a crest's tip too.
             const double low = r - across;
             const double high = r + w + across;
             double floor = std::max(front(low + 1e-7), front(high - 1e-7));
-            for (const double m : mids) {
-                if (m > low && m < high) {
-                    floor = std::max(floor, front(m));
-                }
-            }
-            if (across > 1e-6) {
-                // Beside the insert, where that is left: a crest between those too.
-                for (const auto& [from, to] : {std::pair{low, r}, std::pair{r + w, high}}) {
-                    for (const double q : radii) {
-                        for (const double side : {q - 1e-7, q + 1e-7}) {
-                            if (side > from && side < to) {
-                                floor = std::max(floor, front(side));
-                            }
-                        }
+            for (const double q : radii) {
+                for (const double side : {q - 1e-7, q + 1e-7}) {
+                    if (side > low && side < high) {
+                        floor = std::max(floor, front(side));
                     }
                 }
-                floor = std::max({floor, front(r + 1e-7), front(r + w - 1e-7)});
             }
             floor = std::max(floor + p.stockToLeaveZ, zBack);
             if (floor >= std::max(zFeed, leftFront)) {

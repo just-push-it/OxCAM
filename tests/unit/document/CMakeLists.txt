@@ -14,6 +14,7 @@ ocam_add_test(document
         CornerHolesTest.cpp
         DocumentTest.cpp
         EditsTest.cpp
+        CarriedViseTest.cpp
         ControlCompensationTest.cpp
         ItemCommandsTest.cpp
         FixturePostTest.cpp
@@ -60,6 +61,7 @@ ocam_add_test(document
         SimulateTest.cpp
         SketchTest.cpp
         SwarfTest.cpp
+        SoftJawReliefTest.cpp
         SoftJawStopsTest.cpp
         SoftJawsTest.cpp
         SmoothStockBench.cpp

@@ -42,6 +42,7 @@
 #include <QThread>
 #include <QTimer>
 #include <QToolButton>
+#include <QTreeWidget>
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -324,6 +325,372 @@ int checkJawsInView(MainWindowProbe& main, const Uuid& holds, const Uuid& cuts,
     return failed;
 }
 
+/// The list of the soft jaws' reliefs (#578), in a setup that keeps the jaw solid at `wall`.
+int checkReliefs(MainWindow& window, const Uuid& setupId, int wall,
+                 const std::filesystem::path& out) {
+    namespace doc = document;
+    using T = cad::SubShapeType;
+    using Row = doc::SoftJawReliefRow;
+    int failed = 0;
+    const auto check = [&](bool ok, const char* what) {
+        std::printf("%s: reliefs: %s\n", ok ? "ok" : "FAILED", what);
+        std::fflush(stdout);
+        failed += ok ? 0 : 1;
+    };
+    const auto save = [&](const char* name, WorkholdingSetupDialog& dialog) {
+        OcctView& view = WorkholdingSetupDialogProbe(dialog).preview();
+        view.lookFrom({-1.0, -0.8, 1.2}, Vec3::UnitZ());
+        view.fitAll();
+        check(WorkholdingSetupDialogProbe(dialog).snapshot().save(
+                  QString::fromStdU16String((out / name).u16string())),
+              name);
+    };
+    MainWindowProbe main(window);
+    auto* document = const_cast<doc::Document*>(main.document());
+    const Uuid part = *document->project().findSetup(setupId)->modelId;
+    ::ocam::test::edit(*document).modify("Corner relief", [&](doc::Project& p) {
+        p.findSetup(setupId)->workholding->softJaws->relief = 3.0;
+    });
+    settle();
+    const auto setUp = [&](const Vec3& up) {
+        ::ocam::test::edit(*document).modify(
+            "Up along", [&](doc::Project& p) { p.findSetup(setupId)->workholding->up = up; });
+        settle();
+    };
+    const Vec3 upright = document->project().findSetup(setupId)->workholding->up;
+    setUp(Vec3::UnitX());
+    WorkholdingSetupDialog* dialog = main.setUpWorkholding(setupId);
+    settle();
+    (void)WorkholdingSetupDialogProbe(*dialog).reliefs(); // once they are found
+    settle();
+    auto* turned = dialog->findChild<QTreeWidget*>(QStringLiteral("setupSoftJawReliefs"));
+    check(turned && turned->topLevelItemCount() > 0, "reliefs with the vise up along X");
+    if (turned && turned->topLevelItemCount() > 0) {
+        const Vec3 up = doc::stockAxesOf(*document->project().findSetup(setupId)).col(0);
+        turned->setCurrentItem(turned->topLevelItem(0));
+        settle();
+        emit turned->itemDoubleClicked(turned->topLevelItem(0), 0);
+        settle();
+        const Vec3 seen =
+            test::OcctViewProbe(WorkholdingSetupDialogProbe(*dialog).preview()).viewUp();
+        check(seen.dot(up) > 0.4, "a double click has the vise's up up the view");
+    }
+    dialog->reject();
+    settle();
+    setUp(upright);
+    dialog = main.setUpWorkholding(setupId);
+    settle();
+    const auto rows = [&]() -> const std::vector<Row>& {
+        return WorkholdingSetupDialogProbe(*dialog).reliefs();
+    };
+    const auto soft = [&]() -> const doc::SoftJaws& {
+        return *dialog->edited().project().findSetup(setupId)->workholding->softJaws;
+    };
+    const auto list = [&] {
+        return dialog->findChild<QTreeWidget*>(QStringLiteral("setupSoftJawReliefs"));
+    };
+    const auto size = [&] {
+        return dialog->findChild<LengthSpinBox*>(QStringLiteral("setupSoftJawReliefSize"));
+    };
+    const auto into = [&] {
+        return dialog->findChild<QComboBox*>(QStringLiteral("setupSoftJawReliefInto"));
+    };
+    const auto solid = [&] {
+        return dialog->findChild<QCheckBox*>(QStringLiteral("setupSoftJawReliefSolid"));
+    };
+    const auto isNear = [](double a, double b) {
+        return std::abs(a - b) < 1e-6;
+    };
+    const std::vector<Row> found = rows();
+    settle();
+    int corner = -1;
+    int overhang = -1;
+    for (std::size_t i = 0; i < found.size(); ++i) {
+        const Row& r = found[i];
+        if (r.kind == Row::Kind::Corner && r.type == T::Edge && r.index > 0 && corner < 0 &&
+            r.faces.size() == 2) {
+            corner = static_cast<int>(i);
+        }
+        if (std::ranges::find(r.faces, wall) != r.faces.end() && r.kind == Row::Kind::Overhang) {
+            overhang = static_cast<int>(i);
+        }
+    }
+    check(list() && list()->topLevelItemCount() == static_cast<int>(found.size()) && corner >= 0 &&
+              overhang >= 0,
+          "the corners and the overhang are listed");
+    if (corner < 0 || overhang < 0) {
+        return failed;
+    }
+    check(!size() && !into() && !solid(), "no fields until a row is selected");
+    OcctView& view = WorkholdingSetupDialogProbe(*dialog).preview();
+    const auto tops = [&] {
+        std::vector<int> at;
+        for (const char* name :
+             {"setupSoftJawStopsClear", "setupSoftJawReliefs", "setupGenerateSoftJaws"}) {
+            at.push_back(dialog->findChild<QWidget*>(QString::fromLatin1(name))
+                             ->mapTo(dialog, QPoint())
+                             .y());
+        }
+        return at;
+    };
+    const std::vector<int> unselected = tops();
+    for (std::size_t i = 0; i < found.size(); ++i) {
+        const Row& r = found[i];
+        auto* item = list()->topLevelItem(static_cast<int>(i));
+        list()->setCurrentItem(item);
+        settle();
+        check(tops() == unselected, "the rows stay where they are, whatever is selected");
+        view.fitAll();
+        const auto middleOff = [&] {
+            const bool edge = r.index > 0;
+            const Vec3 at = cad::subShapeGeometry(*document->model(part), edge ? r.type : T::Face,
+                                                  edge ? r.index : r.faces.front())
+                                .point;
+            const QPoint seen = test::OcctViewProbe(view).widgetPoint(
+                document->project().findModel(part)->placement.toParent() * at);
+            const QPoint off = seen - view.rect().center();
+            return std::max(std::abs(off.x()) / static_cast<double>(view.width()),
+                            std::abs(off.y()) / static_cast<double>(view.height()));
+        };
+        emit list() -> itemDoubleClicked(item, 0);
+        settle();
+        check(middleOff() < 0.25, "a double click brings its spot to the middle of the view");
+        if (r.kind == Row::Kind::Corner && i == static_cast<std::size_t>(corner)) {
+            WorkholdingSetupDialogProbe(*dialog).snapshot().save(
+                QString::fromStdU16String((out / "relief_turned.png").u16string()));
+        }
+    }
+    list()->setCurrentItem(nullptr);
+    list()->clearSelection();
+    settle();
+    view.selectShapes({{part, T::Edge, found[corner].index}});
+    emit view.selectionChanged({});
+    settle();
+    check(list()->topLevelItem(corner)->isSelected() && size() && isNear(size()->mm(), 3.0) &&
+              into() && into()->count() == 3 && into()->currentIndex() == 0 && !solid(),
+          "a click on the corner selects its row: Size and Into");
+    save("relief_corner.png", *dialog);
+    size()->setValue(size()->value() * 2.0);
+    settle();
+    check(soft().reliefs.size() == 1 && isNear(soft().reliefs[0].size, 6.0) &&
+              soft().reliefs[0].index == found[corner].index && size() && isNear(size()->mm(), 6.0),
+          "its own size");
+    check(isNear(rows()[corner].size, 6.0) && list()->topLevelItem(corner)->isSelected(),
+          "found again: the row is still selected");
+    const std::vector<Row> before = rows();
+    const std::vector<Row> after = WorkholdingSetupDialogProbe(*dialog).reliefsAfterEdit(
+        before, [&] { size()->setValue(size()->value() * 1.5); });
+    check(isNear(after[corner].size, 9.0), "rows found before an edit do not undo it");
+    settle();
+    check(isNear(rows()[corner].size, 9.0) && size() && isNear(size()->mm(), 9.0),
+          "and they are found again");
+    into()->setCurrentIndex(1);
+    settle();
+    check(soft().reliefs.size() == 1 && soft().reliefs[0].into &&
+              soft().reliefs[0].into->index == found[corner].faces[0],
+          "into one wall");
+    typeIn(*size(), QStringLiteral("0.05"));
+    (void)rows();
+    settle();
+    check(size() && size()->text().contains(QStringLiteral("0.05")),
+          "what is being typed stays while the list is found");
+    size()->setValue(size()->value());
+    settle();
+    (void)rows();
+    check(WorkholdingSetupDialogProbe(*dialog).removeRelief(corner), "a corner has an x");
+    settle();
+    check(isNear(soft().reliefs[0].size, 0.0) && rows().size() == found.size() &&
+              isNear(rows()[corner].size, 0.0) &&
+              !WorkholdingSetupDialogProbe(*dialog).removeRelief(corner),
+          "removed: it stays in the list at 0");
+    list()->setCurrentItem(list()->topLevelItem(overhang));
+    settle();
+    check(solid() && solid()->isChecked() && !size() &&
+              !WorkholdingSetupDialogProbe(*dialog).removeRelief(overhang),
+          "the overhang has Keep solid, on at the stop");
+    save("relief_overhang.png", *dialog);
+    if (solid()) {
+        solid()->setChecked(false);
+        settle();
+    }
+    check(!soft().stops[0].keepSolid && solid() && !solid()->isChecked(), "off: the stop's too");
+    auto* clear = dialog->findChild<QToolButton*>(QStringLiteral("setupSoftJawStopsClear"));
+    clear->click();
+    settle();
+    check(!rows()[overhang].solid, "without the stop it is cleared");
+    if (solid()) {
+        solid()->setChecked(true);
+        settle();
+    }
+    check(soft().stops.empty() && soft().solid.size() == 1 && soft().solid[0].index == wall &&
+              rows()[overhang].solid,
+          "solid without a stop");
+
+    // A corner where the jaw has a point, and a wall, added.
+    const cad::Model& shape = *dialog->edited().model(part);
+    const auto at = [&](Row::Kind kind, T type, int index) -> std::optional<Row> {
+        try {
+            return doc::softJawReliefAt(dialog->edited(),
+                                        *dialog->edited().project().findSetup(setupId), kind, type,
+                                        index, Vec3::Zero());
+        } catch (const Error&) {
+            return std::nullopt;
+        }
+    };
+    int point = 0;
+    int plain = 0; // no corner
+    for (int e = 1; e <= cad::subShapeCount(shape, T::Edge); ++e) {
+        const auto row = at(Row::Kind::Corner, T::Edge, e);
+        point = row && row->point && point == 0 ? e : point;
+        plain = row || plain != 0 ? plain : e;
+    }
+    const auto add = [&](const char* name) {
+        return dialog->findChild<QPushButton*>(QLatin1String(name));
+    };
+    const auto click = [&](T type, int index) {
+        view.selectShapes({{part, type, index}});
+        emit view.selectionChanged({});
+        settle();
+    };
+    const auto field = [&](const char* name) {
+        return dialog->findChild<LengthSpinBox*>(QLatin1String(name));
+    };
+    check(point > 0 && plain > 0 && add("setupSoftJawAddCorner") && add("setupSoftJawAddWall"),
+          "Corner and Wall");
+    add("setupSoftJawAddWall")->click();
+    settle();
+    check(add("setupSoftJawAddWall")->isChecked(), "Wall waits for a click");
+    add("setupSoftJawAddCorner")->click();
+    settle();
+    check(add("setupSoftJawAddCorner")->isChecked() && !add("setupSoftJawAddWall")->isChecked(),
+          "one at a time");
+    click(T::Edge, plain);
+    check(add("setupSoftJawAddCorner")->isChecked() && soft().reliefs.size() == 1 &&
+              rows().size() == found.size(),
+          "a click on no corner adds nothing");
+    click(T::Edge, point);
+    check(!add("setupSoftJawAddCorner")->isChecked() && soft().reliefs.size() == 2 &&
+              soft().reliefs[1].index == point && isNear(soft().reliefs[1].size, 0.0) &&
+              rows().size() == found.size() + 1 && size() && isNear(size()->mm(), 0.0) && !into(),
+          "a point: Size alone, at 0");
+    check(dialog->focusWidget() == size(), "to be typed at once");
+    size()->setValue(size()->value() + size()->singleStep());
+    settle();
+    check(soft().reliefs[1].size > 0.0 && rows().back().point && rows().back().jaw,
+          "it is in the jaws");
+    add("setupSoftJawAddCorner")->click();
+    settle();
+    click(T::Edge, point);
+    check(soft().reliefs.size() == 2 && rows().size() == found.size() + 1 && size() &&
+              size()->mm() > 0.0,
+          "picked again it is only selected");
+    const int side = found[corner].faces[0];
+    const double length = at(Row::Kind::Wall, T::Face, side)->length;
+    add("setupSoftJawAddWall")->click();
+    settle();
+    click(T::Face, side);
+    check(soft().walls.size() == 1 && soft().walls[0].index == side && !soft().walls[0].to &&
+              rows().size() == found.size() + 2 && size() && isNear(size()->mm(), 0.0) &&
+              field("setupSoftJawReliefFrom") &&
+              isNear(field("setupSoftJawReliefFrom")->mm(), 0.0) &&
+              std::abs(field("setupSoftJawReliefTo")->mm() - length) < 1e-3 && !into(),
+          "a wall: Depth, From and To, all of it");
+    size()->setValue(size()->value() + size()->singleStep());
+    settle();
+    field("setupSoftJawReliefTo")->setValue(0.75 * field("setupSoftJawReliefTo")->value());
+    settle();
+    check(soft().walls[0].depth > 0.0 && soft().walls[0].to &&
+              std::abs(*soft().walls[0].to - 0.75 * length) < 0.01 && rows().back().jaw &&
+              std::abs(field("setupSoftJawReliefTo")->mm() - 0.75 * length) < 0.01,
+          "as deep and as long as typed");
+    save("relief_wall.png", *dialog);
+    dialog->findChild<QPushButton*>(QStringLiteral("setupGenerateSoftJaws"))->click();
+    settle();
+    check(WorkholdingSetupDialogProbe(*dialog).problemText().isEmpty() &&
+              rows().size() == found.size() + 2,
+          "the jaws are cut with them");
+    save("relief_added.png", *dialog);
+    check(WorkholdingSetupDialogProbe(*dialog).removeRelief(static_cast<int>(rows().size()) - 1),
+          "a wall has an x");
+    settle();
+    check(soft().walls.empty() && rows().size() == found.size() + 1, "off the list");
+    check(WorkholdingSetupDialogProbe(*dialog).removeRelief(static_cast<int>(rows().size()) - 1),
+          "so has an added corner");
+    settle();
+    check(soft().reliefs.size() == 1 && rows().size() == found.size(), "off the list as well");
+    dialog->findChild<QPushButton*>(QStringLiteral("setupGenerateSoftJaws"))->click();
+    settle();
+    dialog->accept();
+    settle();
+    const doc::Setup& kept = *document->project().findSetup(setupId);
+    check(kept.workholding->softJaws->reliefs.size() == 1 &&
+              kept.workholding->softJaws->solid.size() == 1 &&
+              !doc::softJawsOutOfDate(*document, kept),
+          "OK keeps them, up to date");
+    // A corner that is no longer on the part is picked again, on the list already or not: into the
+    // same wall when that meets the new corner.
+    const doc::SoftJaws asKept = *kept.workholding->softJaws;
+    const Row& target = found[corner];
+    int elsewhere = 0; // an upright face away from it
+    for (int f = 1; f <= cad::subShapeCount(*document->model(part), T::Face); ++f) {
+        elsewhere = std::ranges::find(target.faces, f) == target.faces.end() ? f : elsewhere;
+    }
+    for (const double relief : {3.0, 0.0}) {
+        for (const int wallOf : {target.faces[1], elsewhere}) {
+            const cad::Model& now = *document->model(part);
+            const auto ref = [&](T type, int index) {
+                return doc::ShapeRef{part, type, index, cad::signatureOf(now, type, index)};
+            };
+            doc::SoftJawRelief lost{ref(T::Edge, target.index), 4.0, ref(T::Face, wallOf)};
+            lost.signature.centroid += Vec3(500, 500, 500);
+            lost.index = cad::subShapeCount(now, T::Edge) + 1;
+            ::ocam::test::edit(*document).modify("A corner that is gone", [&](doc::Project& p) {
+                doc::SoftJaws& set = *p.findSetup(setupId)->workholding->softJaws;
+                set.relief = relief;
+                set.reliefs = {lost};
+                set.walls.clear();
+                set.solid.clear();
+            });
+            settle();
+            dialog = main.setUpWorkholding(setupId);
+            settle();
+            const std::vector<Row> with = rows();
+            const auto gone = std::ranges::find(with, true, &Row::missing);
+            check(gone != with.end(), "a corner that is gone is listed");
+            if (gone != with.end()) {
+                list()->setCurrentItem(list()->topLevelItem(static_cast<int>(gone - with.begin())));
+                settle();
+                dialog->findChild<QPushButton*>(QStringLiteral("setupSoftJawAddCorner"))->click();
+                settle();
+                OcctView& shown = WorkholdingSetupDialogProbe(*dialog).preview();
+                shown.selectShapes({{part, T::Edge, target.index}});
+                emit shown.selectionChanged({});
+                settle();
+                const int meets = wallOf == elsewhere ? 0 : wallOf;
+                const auto& set = soft().reliefs;
+                check(set.size() == 1 && set[0].index == target.index && isNear(set[0].size, 4.0) &&
+                          (set[0].into ? set[0].into->index : 0) == meets,
+                      "picked again: its size, and its wall when that is there");
+                check(std::ranges::count(rows(), true, &Row::missing) == 0 && size() &&
+                          isNear(size()->mm(), 4.0) && into() &&
+                          into()->currentData().toInt() == meets,
+                      "and the window shows them");
+            }
+            dialog->reject();
+            settle();
+        }
+    }
+    ::ocam::test::edit(*document).modify("As before", [&](doc::Project& p) {
+        *p.findSetup(setupId)->workholding->softJaws = asKept;
+    });
+    settle();
+    // Closed while they are being found.
+    dialog = main.setUpWorkholding(setupId);
+    dialog->reject();
+    settle();
+    return failed;
+}
+
 /// A stop behind an overhang of the part: the window asks to keep the jaw solid there.
 int checkKeepSolid(MainWindow& window, const document::WorkholdingPackage& vise,
                    const std::map<std::string, cad::Model>& bodies,
@@ -424,7 +791,7 @@ int checkKeepSolid(MainWindow& window, const document::WorkholdingPackage& vise,
               !doc::softJawsOutOfDate(*document, kept),
           "OK keeps it, up to date");
     document->save(out / "solid.ocam");
-    return failed;
+    return failed + checkReliefs(window, setupId, wall, out);
 }
 
 } // namespace
@@ -583,6 +950,17 @@ int checkSoftJaws(MainWindow& window, const std::filesystem::path& out) {
         return std::pair(finished, rest);
     };
     const std::pair whole(2, true);
+    // Without the part, the finished jaws are drawn apart from the vise, each with its pocket's
+    // floor (#616).
+    const auto jawsDrawnApart = [&](bool apart) {
+        const doc::Document& edited = dialog->edited();
+        test::OcctViewProbe view(WorkholdingSetupDialogProbe(*dialog).preview());
+        const auto pose =
+            doc::shownWorkholdingPose(edited, *edited.project().findSetup(dialog->setupId()));
+        return std::all_of(pose->parts.begin(), pose->parts.end(), [&](const doc::PosedPart& p) {
+            return view.jawFloors(p.id) == (apart && p.jawSide != 0 ? 1 : -1);
+        });
+    };
     check(field("setupSoftJawGap") && field("setupSoftJawClearance") &&
               field("setupSoftJawRelief") && field("setupSoftJawClearance")->mm() == 0.0 &&
               field("setupSoftJawRelief")->mm() == 0.0,
@@ -741,8 +1119,8 @@ int checkSoftJaws(MainWindow& window, const std::filesystem::path& out) {
     check(saysFailureAlone(window, false), "and one before it stays alone");
 
     // Its size, and what its view shows, are as they were left (#593).
-    for (const char* key :
-         {"workholdingSetupGeometry", "workholdingSetupStock", "workholdingSetupPart"}) {
+    for (const char* key : {"workholdingSetupGeometry", "workholdingSetupStock",
+                            "workholdingSetupPart", "workholdingSetupHolding"}) {
         QSettings().remove(QString::fromLatin1(key)); // of an earlier run
     }
     dialog = main.setUpWorkholding(setupId);
@@ -756,6 +1134,14 @@ int checkSoftJaws(MainWindow& window, const std::filesystem::path& out) {
                tick("workholdingSetupPart")->isChecked() == model &&
                view.drawsStockOverlay() == stock && view.drawsModel(part) == model;
     };
+    const auto noneDrawn = [&] {
+        const doc::Document& edited = dialog->edited();
+        test::OcctViewProbe view(WorkholdingSetupDialogProbe(*dialog).preview());
+        const auto pose =
+            doc::shownWorkholdingPose(edited, *edited.project().findSetup(dialog->setupId()));
+        return std::ranges::none_of(pose->parts,
+                                    [&](const doc::PosedPart& p) { return view.drawsModel(p.id); });
+    };
     check(tick("workholdingSetupStock") && tick("workholdingSetupPart") && viewShows(true, true),
           "the stock and the part are shown at first");
     save(WorkholdingSetupDialogProbe(*dialog).snapshot(), "shown.png");
@@ -768,6 +1154,19 @@ int checkSoftJaws(MainWindow& window, const std::filesystem::path& out) {
     tick("workholdingSetupPart")->click();
     settle();
     check(viewShows(false, false) && drawn() == whole, "without the part");
+    check(jawsDrawnApart(true), "the jaws and their floors are drawn apart from the vise");
+    check(tick("workholdingSetupHolding")->isChecked(), "the workholding is shown at first");
+    tick("workholdingSetupHolding")->click();
+    settle();
+    check(viewShows(false, false) && noneDrawn(), "without the workholding");
+    dialog->reject();
+    dialog = main.setUpWorkholding(setupId);
+    settle();
+    check(!tick("workholdingSetupHolding")->isChecked() && noneDrawn(),
+          "opened again: still without it");
+    tick("workholdingSetupHolding")->click();
+    settle();
+    check(drawn() == whole && jawsDrawnApart(true), "and back");
     dialog->reject();
     dialog = main.setUpWorkholding(setupId);
     settle();
@@ -775,6 +1174,8 @@ int checkSoftJaws(MainWindow& window, const std::filesystem::path& out) {
     pressPick();
     check(viewShows(false, true), "Pick shows the part");
     pressPick();
+    check(drawn() == whole && jawsDrawnApart(false),
+          "with the part the jaws are drawn as the rest of the vise");
     tick("workholdingSetupStock")->click();
     dialog->showMaximized();
     settle();
