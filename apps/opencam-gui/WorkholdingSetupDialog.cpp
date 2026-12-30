@@ -257,8 +257,9 @@ WorkholdingSetupDialog::WorkholdingSetupDialog(const document::Document& doc, co
     connect(holdingShown_, &QCheckBox::toggled, this, [this] { updatePreview(); });
     connect(stockShown_, &QCheckBox::toggled, this, [this] { updatePreview(); });
     connect(partShown_, &QCheckBox::toggled, this, [this] { updatePreview(); });
-    connect(preview_, &OcctView::selectionChanged, this,
-            [this] { pickingStops_ ? stopClicked() : reliefClicked(); });
+    connect(preview_, &OcctView::selectionChanged, this, [this] {
+        pickingStops_ ? stopClicked() : addingRelief_ ? addedReliefClicked() : reliefClicked();
+    });
     connect(update_, &QPushButton::clicked, this, [this] {
         if (const QTreeWidgetItem* item = copies_->currentItem()) {
             updateCopy(item->text(0));
@@ -360,7 +361,10 @@ const WorkholdingPackage* WorkholdingSetupDialog::inLibrary(const Uuid& id) cons
 }
 
 void WorkholdingSetupDialog::rebuild() {
-    pickingStops_ = pickingStops_ && setup().workholding && setup().workholding->softJaws;
+    if (!setup().workholding || !setup().workholding->softJaws) {
+        pickingStops_ = false;
+        addingRelief_.reset();
+    }
     filling_ = true;
     fillHoldings();
     fillJaws();
@@ -699,6 +703,7 @@ bool WorkholdingSetupDialog::updateCopy(const QString& name) {
             return false;
         }
         pickingStops_ = false;
+        addingRelief_.reset();
         rebuild();
         return true;
     }
@@ -749,7 +754,7 @@ void WorkholdingSetupDialog::updatePreview() {
                 const document::StockHolding* holding =
                     t ? document::holdingUsed(*t, *s.workholding) : nullptr;
                 const auto jaws =
-                    pickingStops_ && holding
+                    isPicking() && holding
                         ? document::softJawParts(*t, *holding)
                         : std::array<const document::WorkholdingPart*, 2>{nullptr, nullptr};
                 // The jaws, finished or not, would cover the faces to pick.
@@ -761,7 +766,7 @@ void WorkholdingSetupDialog::updatePreview() {
                 };
                 for (const document::PosedPart& body : pose->parts) {
                     if (!body.shown || !holdingShown_->isChecked() ||
-                        (pickingStops_ && isJaw(body))) {
+                        (isPicking() && isJaw(body))) {
                         continue;
                     }
                     if (const cad::Model* m = document::posedPartModel(doc_, body)) {
@@ -808,7 +813,7 @@ void WorkholdingSetupDialog::updatePreview() {
         isometric = m->standing().isometric;
     }
     const bool turned = preview_->setReferenceFrame(frame, standing, isometric);
-    preview_->setPicking(pickingStops_);
+    preview_->setPicking(isPicking());
     preview_->setModels(models);
     preview_->setStockShown(stockShown_->isChecked());
     std::optional<document::StockLeft> left;
@@ -826,6 +831,21 @@ void WorkholdingSetupDialog::updatePreview() {
         fitted_ = true;
     }
 }
+
+namespace {
+
+/// Gives the keyboard to a field just put in a form: until the form is laid out it is not shown,
+/// and would not take it.
+void focusNew(QWidget* field) {
+    for (QWidget* w = field; w && !w->isWindow(); w = w->parentWidget()) {
+        if (w->isHidden() && !w->testAttribute(Qt::WA_WState_ExplicitShowHide)) {
+            w->show();
+        }
+    }
+    field->setFocus(Qt::OtherFocusReason);
+}
+
+} // namespace
 
 void WorkholdingSetupDialog::rebuildLater() {
     if (rebuildPending_) {
@@ -855,7 +875,7 @@ void WorkholdingSetupDialog::rebuildWhenFree() {
         focus && placement_ && placement_->isAncestorOf(focus) ? focus->objectName() : QString();
     rebuild();
     if (auto* same = field.isEmpty() ? nullptr : placement_->findChild<QWidget*>(field)) {
-        same->setFocus(Qt::OtherFocusReason);
+        focusNew(same);
         if (auto* spin = qobject_cast<QAbstractSpinBox*>(same)) {
             spin->selectAll();
         }
@@ -866,6 +886,7 @@ bool WorkholdingSetupDialog::place(const std::string& label,
                                    const std::function<void(SetupWorkholding&)>& change,
                                    Picking picking) {
     pickingStops_ = pickingStops_ && picking == Picking::GoesOn;
+    addingRelief_.reset();
     bool placed = true;
     try {
         document::commands::applyChange(doc_, label, [&](document::Project& p) {
@@ -888,6 +909,7 @@ void WorkholdingSetupDialog::takeFormula(UnitSpinBox* box, const std::string& ke
     const FormulaCommit commit = [this](const std::string& label,
                                         const std::function<void(document::Project&)>& change) {
         pickingStops_ = false;
+        addingRelief_.reset();
         try {
             document::commands::applyChange(doc_, label, change);
         } catch (const Error& e) {
@@ -1001,6 +1023,7 @@ void WorkholdingSetupDialog::pickStops(bool on) {
         pickingStops_ = on;
         refusedStop_.reset();
         if (on) {
+            addingRelief_.reset();
             partShown_->setChecked(true); // the stops are picked on it
         }
         rebuildLater();
@@ -1124,9 +1147,9 @@ bool sameSpot(const document::SoftJawReliefRow& a, const document::SoftJawRelief
     if (a.kind != b.kind || a.missing != b.missing || (a.jaw && b.jaw && a.jaw != b.jaw)) {
         return false;
     }
-    const bool corner = a.kind == document::SoftJawReliefRow::Kind::Corner;
-    return corner && a.index > 0 ? a.type == b.type && a.index == b.index
-                                 : a.index == b.index && a.faces == b.faces;
+    const bool overhang = a.kind == document::SoftJawReliefRow::Kind::Overhang;
+    return !overhang && a.index > 0 ? a.type == b.type && a.index == b.index
+                                    : a.index == b.index && a.faces == b.faces;
 }
 
 QString shapeName(cad::SubShapeType type, int index) {
@@ -1163,7 +1186,26 @@ void WorkholdingSetupDialog::addReliefs(QFormLayout* form) {
         }
     });
     connect(reliefs_, &QTreeWidget::itemDoubleClicked, this, &WorkholdingSetupDialog::turnToRelief);
-    form->addRow(tr("Reliefs"), reliefs_);
+    auto* box = new QWidget;
+    auto* boxLayout = new QVBoxLayout(box);
+    boxLayout->setContentsMargins(0, 0, 0, 0);
+    auto* add = new QHBoxLayout;
+    const auto button = [&](const QString& text, const char* name,
+                            document::SoftJawReliefRow::Kind kind) {
+        auto* b = new QPushButton(text);
+        b->setObjectName(QLatin1String(name));
+        b->setCheckable(true);
+        b->setChecked(addingRelief_ == kind);
+        connect(b, &QPushButton::toggled, this,
+                [this, kind](bool on) { addRelief(on ? std::optional(kind) : std::nullopt); });
+        add->addWidget(b);
+    };
+    button(tr("Corner"), "setupSoftJawAddCorner", document::SoftJawReliefRow::Kind::Corner);
+    button(tr("Wall"), "setupSoftJawAddWall", document::SoftJawReliefRow::Kind::Wall);
+    add->addStretch(1);
+    boxLayout->addLayout(add);
+    boxLayout->addWidget(reliefs_);
+    form->addRow(tr("Reliefs"), box);
     auto* fields = new QWidget;
     reliefFields_ = new QFormLayout(fields);
     reliefFields_->setContentsMargins(0, 0, 0, 0);
@@ -1264,7 +1306,7 @@ void WorkholdingSetupDialog::showReliefs() {
         const QSignalBlocker quiet(reliefs_);
         reliefs_->clear();
         for (const Row& r : reliefRows_) {
-            const bool corner = r.kind == Row::Kind::Corner;
+            const bool overhang = r.kind == Row::Kind::Overhang;
             QStringList faces;
             for (const int f : r.faces) {
                 faces << tr("Face %1").arg(f);
@@ -1272,15 +1314,17 @@ void WorkholdingSetupDialog::showReliefs() {
             if (faces.isEmpty()) {
                 faces << shapeName(r.type, r.index);
             }
-            auto* item = new QTreeWidgetItem(reliefs_, {corner ? tr("Corner") : tr("Overhang"),
+            auto* item = new QTreeWidgetItem(reliefs_, {overhang ? tr("Overhang")
+                                                        : r.kind == Row::Kind::Corner ? tr("Corner")
+                                                                                      : tr("Wall"),
                                                         faces.join(QStringLiteral(", ")),
-                                                        corner    ? formatLength(r.size, unit_)
+                                                        !overhang ? formatLength(r.size, unit_)
                                                         : r.solid ? tr("solid")
                                                                   : tr("cleared")});
             item->setSizeHint(1, QSize(0, fontMetrics().height() + 6)); // with an x or not
             item->setSelected(relief_ && sameSpot(r, *relief_));
             // A corner at 0 that the jaws have stays, to be typed again.
-            if (r.missing || !r.jaw || (corner && r.index > 0 && r.size > 0.0)) {
+            if (r.missing || !r.jaw || isAdded(r) || (!overhang && r.index > 0 && r.size > 0.0)) {
                 auto* remove = new QToolButton;
                 remove->setText(QStringLiteral("✕"));
                 remove->setAutoRaise(true);
@@ -1321,7 +1365,7 @@ void WorkholdingSetupDialog::fillReliefFields() {
             }
         });
         reliefFields_->addRow(tr("Size"), size);
-        if (!relief_->faces.empty()) {
+        if (!relief_->faces.empty() && !relief_->point) {
             auto* into = new QComboBox;
             into->setObjectName(QStringLiteral("setupSoftJawReliefInto"));
             into->addItem(tr("Both walls"), 0);
@@ -1339,7 +1383,28 @@ void WorkholdingSetupDialog::fillReliefFields() {
             });
             reliefFields_->addRow(tr("Into"), into);
         }
-    } else if (relief_ && !relief_->missing && !corner && relief_->canKeep) {
+    } else if (relief_ && !relief_->missing && relief_->kind == Row::Kind::Wall) {
+        const auto length = [&](const QString& label, const char* name, double value,
+                                const std::function<void(Row&, double)>& set) {
+            auto* spin = new LengthSpinBox(value, unit_, 0.0);
+            spin->setObjectName(QLatin1String(name));
+            connect(spin, &LengthSpinBox::mmChanged, this, [this, set](double v) {
+                if (relief_) {
+                    Row row = *relief_;
+                    set(row, v);
+                    setWall(row);
+                }
+            });
+            reliefFields_->addRow(label, spin);
+        };
+        length(tr("Depth"), "setupSoftJawReliefSize", relief_->size,
+               [](Row& r, double v) { r.size = v; });
+        length(tr("From"), "setupSoftJawReliefFrom", relief_->from,
+               [](Row& r, double v) { r.from = v; });
+        length(tr("To"), "setupSoftJawReliefTo", relief_->to.value_or(relief_->length),
+               [](Row& r, double v) { r.to = v; });
+    } else if (relief_ && relief_->kind == Row::Kind::Overhang && !relief_->missing &&
+               relief_->canKeep) {
         auto* keep = new QCheckBox(tr("Keep solid"));
         keep->setObjectName(QStringLiteral("setupSoftJawReliefSolid"));
         keep->setChecked(relief_->solid);
@@ -1353,12 +1418,10 @@ void WorkholdingSetupDialog::fillReliefFields() {
     QWidget* fields = reliefFields_->parentWidget();
     fields->setVisible(reliefFields_->rowCount() > 0);
     // The list takes the room the fields leave: nothing moves as a row is selected.
-    const auto* form = qobject_cast<const QFormLayout*>(reliefs_->parentWidget()->layout());
+    const auto* form = qobject_cast<const QFormLayout*>(fields->parentWidget()->layout());
     const int between = form ? form->verticalSpacing() : 0;
-    const LengthSpinBox size(0.0, unit_, 0.0);
-    const QComboBox into;
-    int spare = between + size.sizeHint().height() + reliefFields_->verticalSpacing() +
-                into.sizeHint().height();
+    const LengthSpinBox length(0.0, unit_, 0.0); // a wall has three
+    int spare = between + 3 * length.sizeHint().height() + 2 * reliefFields_->verticalSpacing();
     // From the widgets: the layout does not count new ones until they are shown.
     for (int row = 0; row < reliefFields_->rowCount(); ++row) {
         spare -= reliefFields_->itemAt(row, QFormLayout::FieldRole)->widget()->sizeHint().height() +
@@ -1424,7 +1487,8 @@ void WorkholdingSetupDialog::turnToRelief() {
     const Mat3 vise = document::stockAxesOf(s) * document::holdingFrame(s.workholding->up);
     const Vec3 up = vise.col(2);
     Vec3 out = Vec3::Zero();
-    for (const int f : relief_->faces) {
+    const bool wall = relief_->kind == document::SoftJawReliefRow::Kind::Wall;
+    for (const int f : wall ? std::vector{relief_->index} : relief_->faces) {
         const auto g = cad::subShapeGeometry(*part, T::Face, f);
         const Vec3 way = g.kind == cad::SubShapeGeometry::Kind::Plane
                              ? g.direction
@@ -1467,7 +1531,7 @@ void WorkholdingSetupDialog::reliefClicked() {
     for (const OcctView::PickedShape& shape : clicked) {
         const auto row = std::ranges::find_if(reliefRows_, [&](const Row& r) {
             return shape.model == *s.modelId && !r.missing &&
-                   (r.kind == Row::Kind::Corner
+                   (r.kind != Row::Kind::Overhang
                         ? r.type == shape.type && r.index == shape.index
                         : shape.type == cad::SubShapeType::Face &&
                               std::ranges::find(r.faces, shape.index) != r.faces.end());
@@ -1498,13 +1562,13 @@ void WorkholdingSetupDialog::lightSpots() {
     preview_->highlightShapes(lit);
 }
 
-void WorkholdingSetupDialog::setRelief(const document::SoftJawReliefRow& row, double size,
+bool WorkholdingSetupDialog::setRelief(const document::SoftJawReliefRow& row, double size,
                                        int into) {
     const document::SoftJawReliefRow at = row; // the caller's may be the one that is replaced
     const document::Setup& s = setup();
     const cad::Model* model = s.modelId ? doc_.model(*s.modelId) : nullptr;
     if (!model) {
-        return;
+        return false;
     }
     const auto refTo = [&](cad::SubShapeType type, int index) {
         return document::ShapeRef{*s.modelId, type, index, cad::signatureOf(*model, type, index)};
@@ -1525,7 +1589,7 @@ void WorkholdingSetupDialog::setRelief(const document::SoftJawReliefRow& row, do
                 reliefs.push_back(relief);
             }
         })) {
-        return;
+        return false;
     }
     for (document::SoftJawReliefRow& r : reliefRows_) {
         if (sameSpot(r, at)) {
@@ -1539,11 +1603,181 @@ void WorkholdingSetupDialog::setRelief(const document::SoftJawReliefRow& row, do
         relief_->into = into;
         relief_->changed = true;
     }
+    return true;
+}
+
+void WorkholdingSetupDialog::addRelief(std::optional<document::SoftJawReliefRow::Kind> kind) {
+    if (addingRelief_ == kind) {
+        return;
+    }
+    addingRelief_ = kind;
+    if (kind) {
+        pickingStops_ = false;
+        refusedStop_.reset();
+        partShown_->setChecked(true); // it is picked on it
+    }
+    rebuildLater();
+}
+
+void WorkholdingSetupDialog::addedReliefClicked() {
+    using Row = document::SoftJawReliefRow;
+    const document::Setup& s = setup();
+    if (!addingRelief_ || !s.modelId || !s.workholding || !s.workholding->softJaws) {
+        return;
+    }
+    const std::vector<OcctView::PickedShape> clicked = preview_->selectedShapes();
+    if (clicked.empty()) {
+        return;
+    }
+    preview_->selectShapes({});
+    const document::ModelEntry* entry = doc_.project().findModel(*s.modelId);
+    const cad::Model* model = doc_.model(*s.modelId);
+    const OcctView::PickedShape& shape = clicked.front();
+    if (!entry || !model || shape.model != *s.modelId || shape.type == cad::SubShapeType::Vertex) {
+        return;
+    }
+    const Vec3 at = preview_->lastPickedPoint()
+                        ? Vec3(entry->placement.toParent().inverse() * *preview_->lastPickedPoint())
+                        : cad::subShapeGeometry(*model, shape.type, shape.index).point;
+    Row row;
+    try {
+        row = document::softJawReliefAt(doc_, s, *addingRelief_, shape.type, shape.index, at);
+    } catch (const Error&) {
+        return; // no corner, or no wall: another click may be on one
+    }
+    // The corner's edge on the list may be the one above or below it.
+    const auto isListed = [&](const Row& r) {
+        if (sameSpot(r, row)) {
+            return true;
+        }
+        if (r.missing || r.kind != Row::Kind::Corner || row.kind != r.kind || r.type != row.type ||
+            r.index == 0) {
+            return false;
+        }
+        try {
+            const Row there = document::softJawReliefAt(doc_, s, r.kind, r.type, r.index, at);
+            return there.point == row.point && (there.at - row.at).norm() < 1e-3;
+        } catch (const Error&) {
+            return false;
+        }
+    };
+    const auto listed = std::ranges::find_if(reliefRows_, isListed);
+    row.at = Vec2::Zero();
+    // In the place of a selected one that is no longer on the part.
+    const std::optional<Row> gone =
+        relief_ && relief_->missing && relief_->kind == row.kind ? relief_ : std::nullopt;
+    if (listed != reliefRows_.end() && (!gone || listed->changed)) {
+        addingRelief_.reset();
+        selectRelief(static_cast<std::size_t>(listed - reliefRows_.begin()), true);
+        rebuildLater();
+    } else {
+        const bool isNew = listed == reliefRows_.end();
+        if (!isNew) {
+            row = *listed;
+        }
+        int into = 0;
+        if (gone) {
+            into = row.point ? 0 : intoOf(*gone);
+            if (std::ranges::find(row.faces, into) == row.faces.end()) {
+                into = 0; // it does not meet this corner
+            }
+            row.size = gone->size;
+            row.from = gone->from;
+            row.to = gone->to;
+        } else if (row.kind == Row::Kind::Corner && !row.point) {
+            row.size = s.workholding->softJaws->relief; // which it has
+        }
+        row.changed = true;
+        const bool wall = row.kind == Row::Kind::Wall;
+        const std::optional<Row> before = relief_;
+        if (isNew) {
+            reliefRows_.push_back(row);
+        }
+        relief_ = row;
+        if (!(wall ? setWall(row) : setRelief(row, row.size, into))) {
+            if (isNew) {
+                reliefRows_.pop_back();
+            }
+            relief_ = before;
+        } else if (gone) {
+            removeRelief(*gone);
+        }
+        showReliefs();
+        fillReliefFields();
+        lightSpots();
+    }
+    // Typed at once.
+    if (auto* size = findChild<LengthSpinBox*>(QStringLiteral("setupSoftJawReliefSize"))) {
+        focusNew(size);
+        size->selectAll();
+    }
+}
+
+int WorkholdingSetupDialog::intoOf(const document::SoftJawReliefRow& gone) const {
+    const document::Setup& s = setup();
+    const cad::Model* model = s.modelId ? doc_.model(*s.modelId) : nullptr;
+    if (!model) {
+        return 0;
+    }
+    for (const document::SoftJawRelief& r : s.workholding->softJaws->reliefs) {
+        const bool isGone =
+            !indexOn(r, *s.modelId, *model) || (r.into && !indexOn(*r.into, *s.modelId, *model));
+        if (isGone && r.into && r.type == gone.type && r.index == gone.index) {
+            return indexOn(*r.into, *s.modelId, *model).value_or(0);
+        }
+    }
+    return 0;
+}
+
+bool WorkholdingSetupDialog::setWall(const document::SoftJawReliefRow& row) {
+    const document::SoftJawReliefRow at = row;
+    const document::Setup& s = setup();
+    const cad::Model* model = s.modelId ? doc_.model(*s.modelId) : nullptr;
+    if (!model) {
+        return false;
+    }
+    const Uuid part = *s.modelId;
+    document::SoftJawWall wall{
+        {part, at.type, at.index, cad::signatureOf(*model, at.type, at.index)},
+        at.size,
+        at.from,
+        at.to,
+        at.start};
+    if (!place("Change soft jaw relief", [&](SetupWorkholding& h) {
+            auto& walls = h.softJaws->walls;
+            const auto had = std::ranges::find_if(walls, [&](const document::ShapeRef& r) {
+                return isAt(r, part, *model, at.type, at.index);
+            });
+            if (had != walls.end()) {
+                *had = wall;
+            } else {
+                walls.push_back(wall);
+            }
+        })) {
+        return false;
+    }
+    for (document::SoftJawReliefRow& r : reliefRows_) {
+        if (sameSpot(r, at)) {
+            r = at;
+        }
+    }
+    if (relief_ && sameSpot(*relief_, at)) {
+        relief_ = at;
+    }
+    return true;
+}
+
+bool WorkholdingSetupDialog::isAdded(const document::SoftJawReliefRow& row) const {
+    using Kind = document::SoftJawReliefRow::Kind;
+    const auto& held = setup().workholding;
+    return row.kind == Kind::Wall ||
+           (row.kind == Kind::Corner && row.changed &&
+            (row.point || !(held && held->softJaws && held->softJaws->relief > 0.0)));
 }
 
 void WorkholdingSetupDialog::removeRelief(const document::SoftJawReliefRow& row) {
     using Row = document::SoftJawReliefRow;
-    if (!row.missing && row.jaw) {
+    if (!row.missing && row.jaw && !isAdded(row)) {
         setRelief(row, 0.0, row.into);
         return;
     }
@@ -1561,6 +1795,10 @@ void WorkholdingSetupDialog::removeRelief(const document::SoftJawReliefRow& row)
                     return r.type == row.type && (row.missing ? gone && r.index == row.index
                                                               : !gone && on(r) == row.index);
                 });
+            } else if (row.kind == Row::Kind::Wall) {
+                std::erase_if(h.softJaws->walls, [&](const document::ShapeRef& r) {
+                    return row.missing ? !on(r) && r.index == row.index : on(r) == row.index;
+                });
             } else {
                 std::erase_if(h.softJaws->solid, [&](const document::ShapeRef& r) {
                     return row.missing ? !on(r) && r.index == row.faces.front()
@@ -1568,8 +1806,9 @@ void WorkholdingSetupDialog::removeRelief(const document::SoftJawReliefRow& row)
                 });
             }
         })) {
-        std::erase_if(reliefRows_, [&](const Row& r) { return sameSpot(r, row); });
-        if (relief_ && sameSpot(*relief_, row)) {
+        const Row gone = row; // the caller's may be one of them
+        std::erase_if(reliefRows_, [&](const Row& r) { return sameSpot(r, gone); });
+        if (relief_ && sameSpot(*relief_, gone)) {
             relief_.reset();
         }
     }
@@ -1688,6 +1927,7 @@ void WorkholdingSetupDialog::generateSoftJaws() {
         }
     }
     generating_ = false;
+    addingRelief_.reset();
     // The stop a refusal is about is shown on the part, for another to be picked.
     pickingStops_ = refusedStop_.has_value();
     if (pickingStops_) {

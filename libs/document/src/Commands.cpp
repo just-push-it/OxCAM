@@ -410,7 +410,15 @@ void addEdits(std::vector<Entry>& r) {
                  "Soft jaws: corners relieved otherwise than corner_relief says, each {corner, "
                  "size, into}: the id of the part's upright edge there, or of its round face; the "
                  "cutter diameter in mm, 0 = sharp; and optionally the id of the face beside it "
-                 "whose wall alone is cut into. They take the place of the ones it has; [] none.")},
+                 "whose wall alone is cut into. Where the jaw has a point, size is how far along "
+                 "each wall it is cut off, straight, and there is no into. They take the place of "
+                 "the ones it has; [] none."),
+             arg("walls", ArgType::ObjectList, false,
+                 "Soft jaws: walls cut deeper, each {face, depth, from, to, start}: the id of the "
+                 "part's upright face; the depth in mm, on top of clearance; optionally from and "
+                 "to, mm along the face from its end nearest start ([x, y, z] in the part's own "
+                 "coordinates; without it the end with the lower X, then Y, then Z), without them "
+                 "all of it. They take the place of the ones it has; [] none.")},
             e::setupWorkholding);
     addEdit(
         r, "setup.generate_soft_jaws", "Generate soft jaws",

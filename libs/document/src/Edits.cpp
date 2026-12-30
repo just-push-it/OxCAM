@@ -1486,6 +1486,7 @@ Json modelResult(const Document& doc, const Uuid& id) {
                           {"stops", soft->stops},
                           {"solid_stops", soft->solidStops},
                           {"reliefs", soft->reliefs.size()},
+                          {"walls", soft->walls.size()},
                           {"moving_jaw", soft->flat ? "flat" : "part_shape"},
                           {"out_of_date", softJawsModelOutOfDate(doc, id)}};
     }

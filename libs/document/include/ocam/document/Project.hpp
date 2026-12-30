@@ -123,6 +123,16 @@ struct SoftJawsSpec {
         bool operator==(const Relief&) const = default;
     };
     std::vector<Relief> reliefs;
+    /// A wall cut deeper (SoftJawWall), by the part's face there (1-based).
+    struct Wall {
+        int face = 0;
+        double depth = 0.0;
+        double from = 0.0;
+        std::optional<double> to;
+        Vec3 start = Vec3::Zero();
+        bool operator==(const Wall&) const = default;
+    };
+    std::vector<Wall> walls;
     bool flat = false; ///< The moving jaw is cut straight across, not to the part's shape.
     int fixed = 0; ///< With stops, solid faces or flat: the blank that is the fixed jaw's (0 or 1).
     std::optional<Uuid> blanksModel; ///< The model of the two blanks, the stock.
@@ -709,11 +719,25 @@ struct SoftJawStop : ShapeRef {
 /// A corner of the soft jaws relieved otherwise than SoftJaws::relief says (#578): the part's
 /// upright edge in it, or the round face the part has there.
 struct SoftJawRelief : ShapeRef {
-    double size = 0.0; ///< The cutter diameter it is relieved for [mm]; 0: sharp.
+    /// The cutter diameter it is relieved for [mm]; 0: sharp. Where the part goes in and the jaw
+    /// has a point: how far along each wall the point is cut off, straight.
+    double size = 0.0;
     /// The upright face of the part beside it whose wall alone is cut into. Unset: both walls.
     std::optional<ShapeRef> into;
 
     bool operator==(const SoftJawRelief&) const = default;
+};
+
+/// A wall of the soft jaws cut deeper than the part's upright face there (#578).
+struct SoftJawWall : ShapeRef {
+    double depth = 0.0; ///< [mm]
+    /// Along the face from its end nearest `start` (the part's own coordinates) [mm]; a face that
+    /// goes all the way round starts there. `to` unset: to its other end.
+    double from = 0.0;
+    std::optional<double> to;
+    Vec3 start = Vec3::Zero();
+
+    bool operator==(const SoftJawWall&) const = default;
 };
 
 /// How a setup's vise with soft jaws has them cut to the part (DL-0145).
@@ -725,6 +749,7 @@ struct SoftJaws {
     std::vector<SoftJawStop> stops;
     /// The corners the user changed; the others follow `relief` (#578).
     std::vector<SoftJawRelief> reliefs;
+    std::vector<SoftJawWall> walls; ///< The walls the user relieved (#578).
     /// Faces of the part that are no stops, where the fixed jaw stays solid behind an overhang as
     /// at a stop with SoftJawStop::keepSolid (#578).
     std::vector<ShapeRef> solid;

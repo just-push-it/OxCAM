@@ -772,6 +772,16 @@ Json softJawsJson(const Document& doc, const Setup& s) {
             reliefs.back()["into"] = shapeRefJson(doc, *r.into);
         }
     }
+    Json walls = Json::array();
+    for (const SoftJawWall& w : soft.walls) {
+        walls.push_back({{"face", shapeRefJson(doc, w)},
+                         {"depth", w.depth},
+                         {"from", w.from},
+                         {"start", {w.start.x(), w.start.y(), w.start.z()}}});
+        if (w.to) {
+            walls.back()["to"] = *w.to;
+        }
+    }
     Json solid = Json::array();
     for (const ShapeRef& r : soft.solid) {
         solid.push_back(shapeRefJson(doc, r));
@@ -781,6 +791,7 @@ Json softJawsJson(const Document& doc, const Setup& s) {
            {"corner_relief", soft.relief},
            {"stops", std::move(stops)},
            {"reliefs", std::move(reliefs)},
+           {"walls", std::move(walls)},
            {"solid", std::move(solid)},
            {"moving_jaw", soft.flat ? "flat" : "part_shape"}};
     if (const ModelEntry* m = soft.model ? doc.project().findModel(*soft.model) : nullptr) {
@@ -970,6 +981,9 @@ Json projectCheck(const Document& doc, const Json& /*args*/) {
                 if (r.into) {
                     check(s, nullptr, "soft_jaws/reliefs", *r.into);
                 }
+            }
+            for (const ShapeRef& r : s.workholding->softJaws->walls) {
+                check(s, nullptr, "soft_jaws/walls", r);
             }
             for (const ShapeRef& r : s.workholding->softJaws->solid) {
                 check(s, nullptr, "soft_jaws/solid", r);
