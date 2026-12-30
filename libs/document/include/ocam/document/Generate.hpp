@@ -362,7 +362,9 @@ HeightsArea heightsArea(const Document& doc, const Setup& setup, const Operation
 // diameter (#625, DL-0149)
 // 100: roughing's last pass on a lathe no longer stops short, along the surface it leaves (#622,
 // DL-0020)
-inline constexpr int kToolpathRevision = 100;
+// 101: a turning finish, and roughing's profile pass, go straight on behind the part's back end
+// (#621, DL-0134)
+inline constexpr int kToolpathRevision = 101;
 
 /// The containment (strategies::kBoundaryToolKey) of an operation that machined outside its
 /// machining boundary, which is no longer offered (#373): none chosen yet. Generation refuses it.
