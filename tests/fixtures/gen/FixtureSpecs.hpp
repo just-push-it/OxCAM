@@ -318,6 +318,26 @@ namespace bumpy_cap {
 inline constexpr double kRadius = 24, kBottom = -20;
 } // namespace bumpy_cap
 
+/// ellipse_wall.step: an ellipse's one upright face, all the way round.
+namespace ellipse_wall {
+inline constexpr double kLong = 28, kShort = 20; // from its middle
+inline constexpr double kBottom = -6, kTop = 10;
+} // namespace ellipse_wall
+
+/// bent_wall.step: a thin fin whose freeform upright face goes out from its foot, round its end and
+/// back.
+namespace bent_wall {
+inline constexpr double kFoot = 40, kHalf = 2; // its length and half its thickness
+inline constexpr double kBottom = -6, kTop = 10;
+} // namespace bent_wall
+
+/// wavy_wall.step: a block whose freeform upright face, towards -Y, is y = kBend (x - 0.5)^3 up to
+/// x = 1 and goes straight on from there.
+namespace wavy_wall {
+inline constexpr double kLength = 32, kBend = 0.2;
+inline constexpr double kBack = 20, kBottom = -6, kTop = 10;
+} // namespace wavy_wall
+
 /// wedge_hole.step: a block whose top slopes down along +X, with a vertical through hole in the
 /// slope: edges that are not flat for 3D edge breaking (DL-0083).
 namespace wedge_hole {

@@ -994,6 +994,9 @@ void forEachShapeRef(Project& project, const std::function<void(ShapeRef&)>& vis
                 visit(r);
                 optional(r.into);
             }
+            for (ShapeRef& r : s.workholding->softJaws->walls) {
+                visit(r);
+            }
             for (ShapeRef& r : s.workholding->softJaws->solid) {
                 visit(r);
             }

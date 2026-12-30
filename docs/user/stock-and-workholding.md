@@ -391,12 +391,25 @@ spot to select its row. Double-click a row to turn the view to it.
 - **Overhang:** a spot cleared so that the jaw pulls straight back. On the fixed jaw it has **Keep solid**, the
   same setting OxCAM asks about at a stop. The face doesn't have to be a stop.
 
+- **Wall:** a wall of the jaw you relieved, **Depth** deeper. That is on top of **Clearance**: with 0.05 mm of
+  clearance and a **Depth** of 0.1 mm, the wall is 0.15 mm from the part. **From** and **To** are distances along it, from
+  the end nearest to where you clicked, and start as the whole wall. Its inside corners are rounded as the
+  cutter of **Corner relief** leaves them, or with the largest radius that goes in when the relief is too short
+  for it. The opening at the wall stays **From** to **To**. With **Corner relief** at 0 the corners are sharp.
+  **✕** removes it.
+
+To add a relief, press **Corner** or **Wall** above the list, then click the upright edge or the face on the part, and
+type the size or the depth. The jaws are hidden until you click. A corner starts at **Corner relief**, a point of the jaw and a wall at 0. Where the part goes in and the jaw has a
+point, a corner relief cuts the point off straight, and **Size** is how far it goes along each wall. **✕**
+removes a corner that you added.
+
 Where two walls of the pocket cross and the part has no edge within 1 mm, the row has the names of the two
 walls and you can't change it.
 
-If you replace the part's model, a changed corner follows its edge. One that is no longer on the part stays
-in the list, and the jaws are not generated until you remove it. If the reliefs you changed leave a jaw no
-upright side to hold the part by, the jaws are cut and OxCAM warns you.
+If you replace the part's model, a relief follows its edge or face. One that is no longer on the part stays
+in the list, and the jaws are not generated until you select it and pick it again, or remove it. If your
+reliefs leave a jaw no upright side to hold the part by, the jaws are cut and OxCAM warns you. It also warns you when the
+jaws have no point or no wall where you added a relief, or when a corner's relief is above the jaws. One that takes all of a stop's wall is refused.
 
 **Flat moving jaw.** At each floor the wall goes straight across where the part is widest, and out both ends
 of the jaw. A round part touches it along one line only, so it is held less firmly.
