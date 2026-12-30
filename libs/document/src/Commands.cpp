@@ -402,10 +402,15 @@ void addEdits(std::vector<Entry>& r) {
                  "wall has the part's own size and so sets it along the jaws. They take the place "
                  "of the ones it has; [] none."),
              arg("keep_solid", ArgType::StringList, false,
-                 "Soft jaws: ids of the stops where the fixed jaw stays solid behind an overhang "
-                 "of the part. Without this the jaw is cleared there to pull straight back past "
-                 "the part, and such a stop is refused. The part then goes in and out from above. "
-                 "They take the place of the ones it has; [] none.")},
+                 "Soft jaws: ids of the stops, or of other upright faces of the part, where the "
+                 "fixed jaw stays solid behind an overhang. Without this the jaw is cleared there "
+                 "to pull straight back past the part, and such a stop is refused. The part then "
+                 "goes in and out from above. They take the place of the ones it has; [] none."),
+             arg("reliefs", ArgType::ObjectList, false,
+                 "Soft jaws: corners relieved otherwise than corner_relief says, each {corner, "
+                 "size, into}: the id of the part's upright edge there, or of its round face; the "
+                 "cutter diameter in mm, 0 = sharp; and optionally the id of the face beside it "
+                 "whose wall alone is cut into. They take the place of the ones it has; [] none.")},
             e::setupWorkholding);
     addEdit(
         r, "setup.generate_soft_jaws", "Generate soft jaws",

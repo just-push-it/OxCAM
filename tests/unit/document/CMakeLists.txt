@@ -61,6 +61,7 @@ ocam_add_test(document
         SimulateTest.cpp
         SketchTest.cpp
         SwarfTest.cpp
+        SoftJawReliefTest.cpp
         SoftJawStopsTest.cpp
         SoftJawsTest.cpp
         SmoothStockBench.cpp

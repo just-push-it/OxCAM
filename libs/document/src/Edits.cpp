@@ -1485,6 +1485,7 @@ Json modelResult(const Document& doc, const Uuid& id) {
                           {"corner_relief", soft->relief},
                           {"stops", soft->stops},
                           {"solid_stops", soft->solidStops},
+                          {"reliefs", soft->reliefs.size()},
                           {"moving_jaw", soft->flat ? "flat" : "part_shape"},
                           {"out_of_date", softJawsModelOutOfDate(doc, id)}};
     }
@@ -1739,6 +1740,9 @@ Json setupGenerateSoftJaws(Document& doc, const Json& args) {
     Json result{{"model", modelResult(doc, made.model)},
                 {"blanks", modelResult(doc, made.blanks)},
                 {"setup", setupResult(doc, made.setup)}};
+    if (!made.warnings.empty()) {
+        result["warnings"] = made.warnings;
+    }
     addPicks(doc, before, made.picks, result);
     return result;
 }
