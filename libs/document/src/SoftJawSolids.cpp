@@ -1710,6 +1710,7 @@ struct Placed {
     std::set<std::size_t> points; ///< By their corner.
     std::set<std::size_t> beside; ///< Changed corners relieved beside where they are.
     std::set<std::size_t> walls;  ///< By SoftJawBlanks::walls.
+    std::set<std::size_t> cut;    ///< Those of `walls` that take something off the jaw.
 };
 
 /// The pocket with each corner relieved as set, where it is; `found` gets those relieved, and the
@@ -1889,6 +1890,7 @@ Regions pointCut(const Regions& pocket, const SoftJawCut& jaw, const Corner& cor
 struct Strip {
     Regions area;
     std::vector<Vec2> floor; ///< Places just short of its depth.
+    std::size_t wall = 0;    ///< In SoftJawBlanks::walls.
 };
 
 /// The strips of a wall relief beside `pocket`: its depth square off the wall, from one place along
@@ -2061,7 +2063,7 @@ std::vector<Strip> wallStrips(const Regions& pocket, const SoftJawCut& jaw,
             cut.push_back({std::move(q), {}});
         }
         const double deep = wall.depth - std::min(2.0 * kSame, 0.1 * wall.depth);
-        Strip strip{geom2d::unite(cut, {}, kClip), {}};
+        Strip strip{geom2d::unite(cut, {}, kClip), {}, wall.index};
         for (const Off& o : run) {
             strip.floor.push_back(o.on.p + (o.off + deep) * o.on.out);
         }
@@ -2071,13 +2073,30 @@ std::vector<Strip> wallStrips(const Regions& pocket, const SoftJawCut& jaw,
 }
 
 /// The strips of the wall reliefs as a cutter for `relief` leaves them, all cut together, their
-/// inside corners round; one too short for it as the largest that goes in does.
-Regions roundedStrips(const Regions& pocket, const std::vector<Strip>& strips, double relief) {
+/// inside corners round; one too short for it as the largest that goes in does. `placed` gets the
+/// walls that are cut, further than `relieved` has the pocket or most of it there.
+Regions roundedStrips(const Regions& pocket, const Regions& relieved,
+                      const std::vector<Strip>& strips, double relief, Placed* placed) {
+    const auto place = [&](const Strip& strip, const Regions& made) {
+        if (!placed) {
+            return;
+        }
+        const auto beyond = [](const Regions& r, const Regions& from) {
+            return geom2d::totalArea(geom2d::subtract(r, from, kClip));
+        };
+        const double all = beyond(strip.area, pocket);
+        if (beyond(made, relieved) > 1e-3 * all || beyond(strip.area, relieved) < 0.5 * all) {
+            placed->cut.insert(strip.wall);
+        }
+    };
     Regions all;
     for (const Strip& strip : strips) {
         all.insert(all.end(), strip.area.begin(), strip.area.end());
     }
     if (!(relief > 0.0) || all.empty()) {
+        for (const Strip& strip : strips) {
+            place(strip, strip.area);
+        }
         return all;
     }
     const Regions open = geom2d::unite(pocket, geom2d::unite(all, {}, kClip), kClip);
@@ -2110,6 +2129,7 @@ Regions roundedStrips(const Regions& pocket, const std::vector<Strip>& strips, d
             }
             made = low > 1e-3 ? reached(low) : strip.area;
         }
+        place(strip, made);
         std::ranges::move(made, std::back_inserter(out));
     }
     return out;
@@ -2231,7 +2251,8 @@ std::vector<Pocket> pocketsOf(const Outlines& part, const SoftJawCut& jaw, const
                 }
                 std::ranges::move(of, std::back_inserter(strips));
             }
-            std::ranges::move(roundedStrips(whole, strips, jaw.relief), std::back_inserter(added));
+            std::ranges::move(roundedStrips(whole, *made, strips, jaw.relief, placed),
+                              std::back_inserter(added));
             if (!added.empty()) {
                 made = filled(geom2d::unite(*made, geom2d::unite(added, {}, kClip), kClip));
             }
@@ -3083,6 +3104,10 @@ std::array<cad::Model, 2> cutSoftJaws(const SoftJawBlanks& in, double gap, doubl
             warnings->push_back(fmt::format(
                 "the wall relief at Face {} is not in the jaws: they have no wall there",
                 in.walls[i].face));
+        } else if (in.walls[i].depth > 0.0 && !placed.cut.contains(i)) {
+            warnings->push_back(
+                fmt::format("the wall relief at Face {} is not in the jaws: nothing is cut there",
+                            in.walls[i].face));
         }
     }
     progress.report(1.0, "Jaws");

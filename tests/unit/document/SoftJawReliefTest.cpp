@@ -792,6 +792,37 @@ TEST_CASE("a wall of the soft jaws is cut deeper", "[document][softjaws][reliefs
         CHECK(both[0].info().volume < plain[0].info().volume - 10.0);
         CHECK(both[1].info().volume < plain[1].info().volume - 10.0);
     }
+    SECTION("said when nothing is cut") {
+        // Much deeper than the jaw's nose there is round, and too short for the cutter.
+        const cad::Model part =
+            cad::subtracted(block(), cad::cylinderSolid({20, 0, -7}, Vec3::UnitZ(), 2.0, 20));
+        int face = 0;
+        for (int f = 1; f <= cad::subShapeCount(part, T::Face); ++f) {
+            if (cad::subShapeGeometry(part, T::Face, f).kind ==
+                cad::SubShapeGeometry::Kind::Cylinder) {
+                face = f;
+            }
+        }
+        const Vec2 start = Vec2(20, -2) - cad::signatureOf(part, T::Face, face).centroid.head<2>();
+        SoftJawBlanks in = between(part);
+        const double plain = cut(in, clearance, 3.0)[1].info().volume;
+        for (const double depth : {1.0, 3.0, 5.0}) {
+            CAPTURE(depth);
+            in.walls = {{face, depth, 0.0, 1.5, start}};
+            std::vector<std::string> warnings;
+            const double volume = cut(in, clearance, 3.0, &warnings)[1].info().volume;
+            if (depth < 5.0) {
+                CHECK(volume < plain - 0.1);
+                CHECK(warnings.empty());
+            } else {
+                CHECK(volume == Approx(plain).margin(0.01));
+                REQUIRE(warnings.size() == 1);
+                CHECK(warnings[0] == fmt::format("the wall relief at Face {} is not in the jaws: "
+                                                 "nothing is cut there",
+                                                 face));
+            }
+        }
+    }
     SECTION("where the jaws have no wall, or a stop loses it") {
         const cad::Model part = notched();
         const int face = faceOf(part, Vec3(5, 8, 0));
