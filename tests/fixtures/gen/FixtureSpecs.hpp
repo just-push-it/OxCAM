@@ -331,6 +331,13 @@ inline constexpr double kFoot = 40, kHalf = 2; // its length and half its thickn
 inline constexpr double kBottom = -6, kTop = 10;
 } // namespace bent_wall
 
+/// wavy_wall.step: a block whose freeform upright face, towards -Y, is y = kBend (x - 0.5)^3 up to
+/// x = 1 and goes straight on from there.
+namespace wavy_wall {
+inline constexpr double kLength = 32, kBend = 0.2;
+inline constexpr double kBack = 20, kBottom = -6, kTop = 10;
+} // namespace wavy_wall
+
 /// wedge_hole.step: a block whose top slopes down along +X, with a vertical through hole in the
 /// slope: edges that are not flat for 3D edge breaking (DL-0083).
 namespace wedge_hole {

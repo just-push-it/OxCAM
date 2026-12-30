@@ -130,6 +130,8 @@ private:
     /// Gives the corner of `row` this size and wall, in the snapshot and in the list; false when
     /// refused (said).
     bool setRelief(const document::SoftJawReliefRow& row, double size, int into);
+    /// The face of the part as it is now that a missing corner is cut into; 0: both, or gone too.
+    int intoOf(const document::SoftJawReliefRow& gone) const;
     /// Gives the wall relief of `row` its depth, from and to.
     bool setWall(const document::SoftJawReliefRow& row);
     /// Whether it is on the list only because the user put it there.

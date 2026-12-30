@@ -705,6 +705,7 @@ SoftJawReliefRow softJawReliefAt(const Document& doc, const Setup& setup,
     SoftJawReliefRow row =
         softJawReliefAt(cad::transformed(*part, turned), kind, type, index, turned * start);
     row.start = turned.inverse() * row.start;
+    row.end = turned.inverse() * row.end;
     return row;
 }
 

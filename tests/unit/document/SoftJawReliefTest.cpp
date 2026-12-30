@@ -25,6 +25,7 @@
 #include <catch2/generators/catch_generators.hpp>
 #include <catch2/matchers/catch_matchers_exception.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
+#include <fmt/format.h>
 
 #include <algorithm>
 #include <array>
@@ -634,6 +635,24 @@ TEST_CASE("a point of the soft jaws is cut off straight", "[document][softjaws][
         REQUIRE(warnings.size() == 1);
         CHECK_THAT(warnings[0], ContainsSubstring("they have no point there"));
     }
+    SECTION("not above the jaws") {
+        // A corner taken out from 2 mm above the jaw tops on.
+        SoftJawBlanks in =
+            between(cad::subtracted(block(), cad::boxSolid({10, 10, 2}, {11, 21, 18})));
+        const auto plain = cut(in, clearance, relief);
+        in.reliefs = {{T::Edge, edgeAt(in.part, 10, 10), 3.0, 0}};
+        std::vector<std::string> warnings;
+        const auto jaws = cut(in, clearance, relief, &warnings);
+        REQUIRE(warnings.size() == 1);
+        CHECK(warnings[0] == fmt::format("the corner relief at Edge {} is not in the jaws: it is "
+                                         "above them",
+                                         in.reliefs[0].index));
+        CHECK(jaws[1].info().volume == Approx(plain[1].info().volume).epsilon(1e-12));
+        in.reliefs[0].size = 0.0;
+        warnings.clear();
+        (void)cut(in, clearance, relief, &warnings);
+        CHECK(warnings.empty());
+    }
 }
 
 TEST_CASE("a wall of the soft jaws is cut deeper", "[document][softjaws][reliefs]") {
@@ -873,6 +892,61 @@ TEST_CASE("wall reliefs of freeform, split and grooved walls", "[document][softj
             CHECK(row.start.y() == Approx(y));
             CHECK_FALSE(
                 softJawReliefAt(part, Row::Kind::Corner, T::Edge, edgeAt(part, 40, y), {}).point);
+        }
+    }
+    SECTION("bent both ways") {
+        // y = 0.2 (x - 0.5)^3 up to x = 1: the middle of the bend is on the line between its ends.
+        const cad::Model part = imported("wavy_wall.step");
+        const auto course = cad::wallCourse(part, freeform(part), Vec3::UnitZ());
+        REQUIRE(course.size() > 2);
+        for (int i = 0; i <= 100; ++i) {
+            const double x = 0.01 * i;
+            const Vec2 on(x, 0.2 * std::pow(x - 0.5, 3));
+            double least = 1e9;
+            for (std::size_t k = 1; k < course.size(); ++k) {
+                const Vec2 a = course[k - 1].first.head<2>();
+                const Vec2 e = course[k].first.head<2>() - a;
+                const double t = std::clamp((on - a).dot(e) / e.squaredNorm(), 0.0, 1.0);
+                least = std::min(least, (a + t * e - on).norm());
+            }
+            CAPTURE(x);
+            CHECK(least < 1.2e-4);
+        }
+        // Between the jaws, the bend at the other jaw, tighter than some of the depths.
+        Transform3 turned = Transform3::Identity();
+        turned.linear() =
+            Eigen::AngleAxisd(0.5 * 3.14159265358979, Vec3::UnitZ()).toRotationMatrix();
+        turned.translation() = Vec3(8, -16, 0);
+        SoftJawBlanks in = between(cad::transformed(part, turned));
+        const int face = freeform(in.part);
+        const Vec2 start =
+            Vec2(8, -16) - cad::signatureOf(in.part, T::Face, face).centroid.head<2>();
+        const double plain = cut(in, clearance, 0.0)[1].info().volume;
+        for (const double depth : {1.0, 3.0}) {
+            for (const double to : {0.75, 8.0}) {
+                CAPTURE(depth, to);
+                in.walls = {{face, depth, 0.0, to, start}};
+                const auto jaw = cut(in, clearance, 0.0)[1];
+                const double taken = plain - jaw.info().volume;
+                CHECK(taken > 0.7 * 6.0 * depth * to);
+                CHECK(taken < 1.1 * 6.0 * (depth + 0.1) * (to + 0.5));
+                // All of it, with nothing left standing across the middle of the bend.
+                const auto at = level(jaw);
+                for (double x = 0.4; x < std::min(to, 1.2); x += 0.01) {
+                    CAPTURE(x);
+                    CHECK_FALSE(solidAt(at, {8.0 + 0.7 * depth, -16.0 + x}));
+                }
+            }
+        }
+        // As a cutter leaves it: open from the wall to its floor, though it narrows on the way.
+        for (const double depth : {3.0, 5.0}) {
+            CAPTURE(depth);
+            in.walls = {{face, depth, 0.0, 1.5, start}};
+            const auto at = level(cut(in, clearance, 3.0)[1]);
+            for (double deep = 0.1; deep < depth - 0.8; deep += 0.05) {
+                CAPTURE(deep);
+                CHECK_FALSE(solidAt(at, {8.0 + deep, -15.25 + 0.15 * deep}));
+            }
         }
     }
     SECTION("all the way round an ellipse") {
@@ -1156,6 +1230,39 @@ TEST_CASE("a project with soft jaw reliefs and a face kept solid opens again wit
     Json older = toJson(doc.project());
     older["version"] = 14;
     check(projectFromJson(older, "older"));
+}
+
+TEST_CASE("a wall relief by commands starts at the end with the lower X",
+          "[document][softjaws][reliefs][commands]") {
+    // The wall towards -X leans over by 0.02 mm, less than the setup's other axis is long.
+    const double lean = GENERATE(0.02, -0.02, 0.0);
+    CAPTURE(lean);
+    Document doc;
+    const std::vector<Vec3> outline{{lean, 0, 0}, {60, 0, 0}, {60, 100, 0}, {0, 100, 0}};
+    const cad::Model shape = cad::prismSolid(outline, {0, 0, 25});
+    const Uuid part =
+        ::ocam::test::edit(doc).addImportedModel(::ocam::test::imported("Part", shape));
+    const Uuid setupId = ::ocam::test::edit(doc).addSetup(part);
+    const WorkholdingPackage vise = ::ocam::test::softJawVise();
+    CancelToken cancel;
+    NullProgress progress;
+    doc.useWorkholding(vise, importWorkholdingBodies(vise, cancel, progress), setupId);
+    const int face = faceOf(shape, {-100, -lean, 0});
+    const std::string wall =
+        geometryId(doc.project(), *doc.project().findModel(part), GeometryKind::Face, face);
+    const auto start = [&](std::optional<Json> given) {
+        Json item{{"face", wall}, {"depth", 1.0}, {"to", 5.0}};
+        if (given) {
+            item["start"] = *given;
+        }
+        commands::run(doc, "setup.workholding",
+                      {{"setup", setupId.toString()}, {"walls", Json::array({item})}});
+        return doc.project().findSetup(setupId)->workholding->softJaws->walls.at(0).start;
+    };
+    // The same X: the lower Y.
+    CHECK(start({}).y() == Approx(lean > 0.0 ? 100.0 : 0.0).margin(1e-6));
+    CHECK(start(Json{0.0, 99.0, 0.0}).y() == Approx(100.0));
+    CHECK(start(Json{0.0, 1.0, 0.0}).y() == Approx(0.0).margin(1e-6));
 }
 
 TEST_CASE("only the fixed jaw can be kept solid, whichever it is",

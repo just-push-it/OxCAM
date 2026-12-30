@@ -17,6 +17,7 @@
 #include <BRep_Builder.hxx>
 #include <BRep_Tool.hxx>
 #include <GProp_GProps.hxx>
+#include <NCollection_Array1.hxx>
 #include <NCollection_IndexedDataMap.hxx>
 #include <NCollection_List.hxx>
 #include <TopExp.hxx>
@@ -439,9 +440,21 @@ std::vector<std::pair<Vec3, Vec3>> wallCourse(const Model& model, int faceIndex,
         [&](double w0, const Point& p0, double w1, const Point& p1, int depth) {
             const double w = 0.5 * (w0 + w1);
             const Point middle = at(w);
-            const double off = (middle.first - 0.5 * (p0.first + p1.first)).norm();
-            if (depth < 12 && (off > 1e-4 && (p0.second.dot(p1.second) < 1.0 - 1e-9 ||
-                                              middle.second.dot(p0.second) < 1.0 - 1e-9))) {
+            double off = (middle.first - 0.5 * (p0.first + p1.first)).norm();
+            bool bends =
+                p0.second.dot(p1.second) < 1.0 - 1e-9 || middle.second.dot(p0.second) < 1.0 - 1e-9;
+            // One that bends both ways can have its middle on the line.
+            const Vec3 line = p1.first - p0.first;
+            for (const double t : {0.25, 0.75}) {
+                const Point q = at(w0 + t * (w1 - w0));
+                const Vec3 fromStart = q.first - p0.first;
+                const double along =
+                    line.isZero() ? 0.0
+                                  : std::clamp(fromStart.dot(line) / line.squaredNorm(), 0.0, 1.0);
+                off = std::max(off, (fromStart - along * line).norm());
+                bends = bends || q.second.dot(p0.second) < 1.0 - 1e-9;
+            }
+            if (depth < 12 && off > 1e-4 && bends) {
                 add(w0, p0, w, middle, depth + 1);
                 add(w, middle, w1, p1, depth + 1);
             } else if ((p1.first - out.back().first).norm() > 1e-6) {
@@ -449,12 +462,26 @@ std::vector<std::pair<Vec3, Vec3>> wallCourse(const Model& model, int faceIndex,
             }
         };
     constexpr int kParts = 32;
+    std::vector<double> parts;
+    for (int i = 0; i <= kParts; ++i) {
+        parts.push_back(from + (to - from) * i / kParts);
+    }
+    // Between a spline's knots it is one smooth curve.
+    NCollection_Array1<double> knots(
+        1, (goesUp[1] ? surf.NbUIntervals(GeomAbs_CN) : surf.NbVIntervals(GeomAbs_CN)) + 1);
+    goesUp[1] ? surf.UIntervals(knots, GeomAbs_CN) : surf.VIntervals(knots, GeomAbs_CN);
+    const double same = 1e-9 * (to - from);
+    for (const double k : knots) {
+        if (std::ranges::none_of(parts, [&](double w) { return std::abs(w - k) < same; }) &&
+            k > from && k < to) {
+            parts.push_back(k);
+        }
+    }
+    std::ranges::sort(parts);
     Point last = out.front();
-    for (int i = 1; i <= kParts; ++i) {
-        const double w0 = from + (to - from) * (i - 1) / kParts;
-        const double w1 = from + (to - from) * i / kParts;
-        const Point next = at(w1);
-        add(w0, last, w1, next, 0);
+    for (std::size_t i = 1; i < parts.size(); ++i) {
+        const Point next = at(parts[i]);
+        add(parts[i - 1], last, parts[i], next, 0);
         last = next;
     }
     return out;

@@ -2087,10 +2087,13 @@ Regions roundedStrips(const Regions& pocket, const std::vector<Strip>& strips, d
         const geom2d::Aabb2 box = boundsOf(strip.area);
         const Regions about = geom2d::intersect(
             open, {{Polyline::rectangle(box.min - margin, box.max + margin), {}}}, kClip);
-        // Where the cutter gets to in it.
+        // Where the cutter gets to in it from the pocket: the strip may narrow on the way.
         const auto reached = [&](double r) {
-            return geom2d::intersect(geom2d::offset(geom2d::offset(about, -r, kClip), r, kClip),
-                                     strip.area, kClip);
+            Regions in = geom2d::offset(geom2d::offset(about, -r, kClip), r, kClip);
+            std::erase_if(in, [&](const Region& piece) {
+                return geom2d::totalArea(geom2d::subtract({piece}, strip.area, kClip)) < 1e-3;
+            });
+            return geom2d::intersect(in, strip.area, kClip);
         };
         const auto goesIn = [&](const Regions& area) {
             return std::ranges::any_of(strip.floor, [&](const Vec2& p) {
@@ -2239,7 +2242,11 @@ std::vector<Pocket> pocketsOf(const Outlines& part, const SoftJawCut& jaw, const
         if (!pockets.empty()) {
             r = filled(geom2d::unite(r, pockets.back().area, kClip)); // open above a lower one
         }
-        // Slivers past the gap's edge are no pocket.
+        // Slivers are no pocket, and a solid of one can take the whole jaw.
+        if (r.size() > 1) {
+            std::erase_if(r, [](const Region& piece) { return !isArea({piece}); });
+        }
+        // Nor are those past the gap's edge.
         const geom2d::Aabb2 box = boundsOf(r);
         const double depth = r.empty() ? 0.0 : side * (side > 0 ? box.max.x() : box.min.x());
         if (depth <= gap / 2.0 + 1e-6) {
@@ -2961,9 +2968,14 @@ std::array<cad::Model, 2> cutSoftJaws(const SoftJawBlanks& in, double gap, doubl
         }
         const double above = std::max(boxes[j].max.z(), 0.0) + kOver;
         out[j] = in.blanks[j];
+        double least = out[j].info().volume;
         for (const cad::Model& solid : pocketSolids(pockets, above)) {
             cancel.throwIfCancelled();
+            least -= solid.info().volume;
             out[j] = cad::subtracted(out[j], solid);
+        }
+        if (out[j].info().volume < least - 1.0) {
+            throw userError(fmt::format("the pocket in {} cannot be cut", in.names[j]));
         }
         if (out[j].info().solids != in.blanks[j].info().solids) {
             throw userError(fmt::format("the pocket cuts {} in pieces", in.names[j]));
@@ -3054,6 +3066,11 @@ std::array<cad::Model, 2> cutSoftJaws(const SoftJawBlanks& in, double gap, doubl
     for (std::size_t i = 0; warnings && i < in.reliefs.size(); ++i) {
         const SoftJawsSpec::Relief& r = in.reliefs[i];
         const auto corner = how[0].corners->find(r.type, r.index);
+        if (r.size > 0.0 && !corner && how[0].corners->aboveJaws(r.type, r.index)) {
+            warnings->push_back(
+                fmt::format("the corner relief at {} {} is not in the jaws: it is above them",
+                            r.type == cad::SubShapeType::Edge ? "Edge" : "Face", r.index));
+        }
         if (r.size > 0.0 && corner && (*how[0].corners)[*corner].inside &&
             !placed.points.contains(*corner) && !placed.beside.contains(*corner)) {
             warnings->push_back(fmt::format(
@@ -3095,7 +3112,9 @@ SoftJawReliefRow softJawReliefAt(const cad::Model& turned, SoftJawReliefRow::Kin
         const WallLine line = wallLine(part, index, mesh, start.head<2>());
         row.length = line.length();
         const Vec3 middle = cad::signatureOf(turned, type, index).centroid;
+        const Vec2 end = line.closed ? line.at.front().p : line.at.back().p;
         row.start = Vec3(line.at.front().p.x(), line.at.front().p.y(), middle.z());
+        row.end = Vec3(end.x(), end.y(), middle.z());
         return row;
     }
     if (kind == Row::Kind::Corner && type == T::Edge) {

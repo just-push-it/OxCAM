@@ -1663,15 +1663,24 @@ void WorkholdingSetupDialog::addedReliefClicked() {
     };
     const auto listed = std::ranges::find_if(reliefRows_, isListed);
     row.at = Vec2::Zero();
-    if (listed != reliefRows_.end()) {
+    // In the place of a selected one that is no longer on the part.
+    const std::optional<Row> gone =
+        relief_ && relief_->missing && relief_->kind == row.kind ? relief_ : std::nullopt;
+    if (listed != reliefRows_.end() && (!gone || listed->changed)) {
         addingRelief_.reset();
         selectRelief(static_cast<std::size_t>(listed - reliefRows_.begin()), true);
         rebuildLater();
     } else {
-        // In the place of a selected one that is no longer on the part.
-        const std::optional<Row> gone =
-            relief_ && relief_->missing && relief_->kind == row.kind ? relief_ : std::nullopt;
+        const bool isNew = listed == reliefRows_.end();
+        if (!isNew) {
+            row = *listed;
+        }
+        int into = 0;
         if (gone) {
+            into = row.point ? 0 : intoOf(*gone);
+            if (std::ranges::find(row.faces, into) == row.faces.end()) {
+                into = 0; // it does not meet this corner
+            }
             row.size = gone->size;
             row.from = gone->from;
             row.to = gone->to;
@@ -1681,10 +1690,14 @@ void WorkholdingSetupDialog::addedReliefClicked() {
         row.changed = true;
         const bool wall = row.kind == Row::Kind::Wall;
         const std::optional<Row> before = relief_;
-        reliefRows_.push_back(row);
+        if (isNew) {
+            reliefRows_.push_back(row);
+        }
         relief_ = row;
-        if (!(wall ? setWall(row) : setRelief(row, row.size, 0))) {
-            reliefRows_.pop_back();
+        if (!(wall ? setWall(row) : setRelief(row, row.size, into))) {
+            if (isNew) {
+                reliefRows_.pop_back();
+            }
             relief_ = before;
         } else if (gone) {
             removeRelief(*gone);
@@ -1698,6 +1711,22 @@ void WorkholdingSetupDialog::addedReliefClicked() {
         focusNew(size);
         size->selectAll();
     }
+}
+
+int WorkholdingSetupDialog::intoOf(const document::SoftJawReliefRow& gone) const {
+    const document::Setup& s = setup();
+    const cad::Model* model = s.modelId ? doc_.model(*s.modelId) : nullptr;
+    if (!model) {
+        return 0;
+    }
+    for (const document::SoftJawRelief& r : s.workholding->softJaws->reliefs) {
+        const bool isGone =
+            !indexOn(r, *s.modelId, *model) || (r.into && !indexOn(*r.into, *s.modelId, *model));
+        if (isGone && r.into && r.type == gone.type && r.index == gone.index) {
+            return indexOn(*r.into, *s.modelId, *model).value_or(0);
+        }
+    }
+    return 0;
 }
 
 bool WorkholdingSetupDialog::setWall(const document::SoftJawReliefRow& row) {

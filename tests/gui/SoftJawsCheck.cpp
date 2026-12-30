@@ -627,6 +627,63 @@ int checkReliefs(MainWindow& window, const Uuid& setupId, int wall,
               kept.workholding->softJaws->solid.size() == 1 &&
               !doc::softJawsOutOfDate(*document, kept),
           "OK keeps them, up to date");
+    // A corner that is no longer on the part is picked again, on the list already or not: into the
+    // same wall when that meets the new corner.
+    const doc::SoftJaws asKept = *kept.workholding->softJaws;
+    const Row& target = found[corner];
+    int elsewhere = 0; // an upright face away from it
+    for (int f = 1; f <= cad::subShapeCount(*document->model(part), T::Face); ++f) {
+        elsewhere = std::ranges::find(target.faces, f) == target.faces.end() ? f : elsewhere;
+    }
+    for (const double relief : {3.0, 0.0}) {
+        for (const int wallOf : {target.faces[1], elsewhere}) {
+            const cad::Model& now = *document->model(part);
+            const auto ref = [&](T type, int index) {
+                return doc::ShapeRef{part, type, index, cad::signatureOf(now, type, index)};
+            };
+            doc::SoftJawRelief lost{ref(T::Edge, target.index), 4.0, ref(T::Face, wallOf)};
+            lost.signature.centroid += Vec3(500, 500, 500);
+            lost.index = cad::subShapeCount(now, T::Edge) + 1;
+            ::ocam::test::edit(*document).modify("A corner that is gone", [&](doc::Project& p) {
+                doc::SoftJaws& set = *p.findSetup(setupId)->workholding->softJaws;
+                set.relief = relief;
+                set.reliefs = {lost};
+                set.walls.clear();
+                set.solid.clear();
+            });
+            settle();
+            dialog = main.setUpWorkholding(setupId);
+            settle();
+            const std::vector<Row> with = rows();
+            const auto gone = std::ranges::find(with, true, &Row::missing);
+            check(gone != with.end(), "a corner that is gone is listed");
+            if (gone != with.end()) {
+                list()->setCurrentItem(list()->topLevelItem(static_cast<int>(gone - with.begin())));
+                settle();
+                dialog->findChild<QPushButton*>(QStringLiteral("setupSoftJawAddCorner"))->click();
+                settle();
+                OcctView& shown = WorkholdingSetupDialogProbe(*dialog).preview();
+                shown.selectShapes({{part, T::Edge, target.index}});
+                emit shown.selectionChanged({});
+                settle();
+                const int meets = wallOf == elsewhere ? 0 : wallOf;
+                const auto& set = soft().reliefs;
+                check(set.size() == 1 && set[0].index == target.index && isNear(set[0].size, 4.0) &&
+                          (set[0].into ? set[0].into->index : 0) == meets,
+                      "picked again: its size, and its wall when that is there");
+                check(std::ranges::count(rows(), true, &Row::missing) == 0 && size() &&
+                          isNear(size()->mm(), 4.0) && into() &&
+                          into()->currentData().toInt() == meets,
+                      "and the window shows them");
+            }
+            dialog->reject();
+            settle();
+        }
+    }
+    ::ocam::test::edit(*document).modify("As before", [&](doc::Project& p) {
+        *p.findSetup(setupId)->workholding->softJaws = asKept;
+    });
+    settle();
     // Closed while they are being found.
     dialog = main.setUpWorkholding(setupId);
     dialog->reject();

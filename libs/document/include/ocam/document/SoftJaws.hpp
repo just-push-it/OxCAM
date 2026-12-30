@@ -113,6 +113,7 @@ struct SoftJawReliefRow {
     double from = 0.0;
     std::optional<double> to;
     Vec3 start = Vec3::Zero();
+    Vec3 end = Vec3::Zero(); ///< softJawReliefAt: a wall's other end, or `start` all the way round.
     double length = 0.0;
     bool changed = false; ///< It has its own SoftJawRelief.
     bool canKeep = false; ///< An overhang the jaw can stay solid behind.
@@ -128,9 +129,9 @@ struct SoftJawReliefRow {
 std::vector<SoftJawReliefRow> softJawReliefs(const SoftJawBlanks& blanks, double gap,
                                              double clearance, double relief, LengthUnit unit,
                                              const CancelToken& cancel);
-/// A corner or a wall of the part to relieve the jaws at: its faces, `point`, `length` and `start`
-/// (its end nearest `start`). `part` is turned as it is held. Throws Error(InvalidArgument) when
-/// the edge or face cannot have one.
+/// A corner or a wall of the part to relieve the jaws at: its faces, `point`, `length`, `start`
+/// (its end nearest `start`) and `end`. `part` is turned as it is held. Throws
+/// Error(InvalidArgument) when the edge or face cannot have one.
 SoftJawReliefRow softJawReliefAt(const cad::Model& part, SoftJawReliefRow::Kind kind,
                                  cad::SubShapeType type, int index, const Vec3& start);
 

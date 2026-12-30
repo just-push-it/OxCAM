@@ -414,9 +414,9 @@ void addEdits(std::vector<Entry>& r) {
                  "each wall it is cut off, straight, and there is no into. They take the place of "
                  "the ones it has; [] none."),
              arg("walls", ArgType::ObjectList, false,
-                 "Soft jaws: walls cut deeper than the part, each {face, depth, from, to, start}: "
-                 "the id of the part's upright face; the depth in mm; optionally from and to, mm "
-                 "along the face from its end nearest start ([x, y, z] in the part's own "
+                 "Soft jaws: walls cut deeper, each {face, depth, from, to, start}: the id of the "
+                 "part's upright face; the depth in mm, on top of clearance; optionally from and "
+                 "to, mm along the face from its end nearest start ([x, y, z] in the part's own "
                  "coordinates; without it the end with the lower X, then Y, then Z), without them "
                  "all of it. They take the place of the ones it has; [] none.")},
             e::setupWorkholding);

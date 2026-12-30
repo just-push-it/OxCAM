@@ -46,6 +46,7 @@
 #include <GeomAPI_PointsToBSplineSurface.hxx>
 #include <Geom_BSplineCurve.hxx>
 #include <Geom_BSplineSurface.hxx>
+#include <NCollection_Array1.hxx>
 #include <NCollection_Array2.hxx>
 #include <NCollection_HArray1.hxx>
 #include <Quantity_Color.hxx>
@@ -891,6 +892,37 @@ TopoDS_Shape bentWall() {
         .Shape();
 }
 
+TopoDS_Shape wavyWall() {
+    using namespace wavy_wall;
+    const double end = kBend / 8.0;    // y at x = 1, and minus that at 0
+    const double slope = 0.75 * kBend; // at both
+    NCollection_Array1<gp_Pnt> poles(1, 7);
+    for (int i = 0; i <= 3; ++i) {
+        const double y = i == 0 ? -end : i == 1 ? slope / 3.0 - end : end - slope / 3.0;
+        poles.SetValue(i + 1, gp_Pnt(i / 3.0, i == 3 ? end : y, kBottom));
+        const double x = 1.0 + (kLength - 1.0) * i / 3.0;
+        poles.SetValue(i + 4, gp_Pnt(x, end + slope * (x - 1.0), kBottom));
+    }
+    NCollection_Array1<double> knots(1, 3);
+    knots.SetValue(1, 0.0);
+    knots.SetValue(2, 1.0);
+    knots.SetValue(3, kLength);
+    NCollection_Array1<int> times(1, 3);
+    times.SetValue(1, 4);
+    times.SetValue(2, 3);
+    times.SetValue(3, 4);
+    const occ::handle<Geom_BSplineCurve> curve = new Geom_BSplineCurve(poles, knots, times, 3);
+    const gp_Pnt a = curve->StartPoint();
+    const gp_Pnt b = curve->EndPoint();
+    const gp_Pnt c(b.X(), kBack, kBottom);
+    const gp_Pnt d(a.X(), kBack, kBottom);
+    const TopoDS_Wire wire = BRepBuilderAPI_MakeWire(
+        BRepBuilderAPI_MakeEdge(curve).Edge(), BRepBuilderAPI_MakeEdge(b, c).Edge(),
+        BRepBuilderAPI_MakeEdge(c, d).Edge(), BRepBuilderAPI_MakeEdge(d, a).Edge());
+    return BRepPrimAPI_MakePrism(BRepBuilderAPI_MakeFace(wire).Face(), gp_Vec(0, 0, kTop - kBottom))
+        .Shape();
+}
+
 TopoDS_Shape wedgeHole() {
     using namespace wedge_hole;
     BRepBuilderAPI_MakePolygon polygon;
@@ -1203,6 +1235,7 @@ int main(int argc, char** argv) {
         write(bumpyCap(), "bumpy_cap.step");
         write(ellipseWall(), "ellipse_wall.step");
         write(bentWall(), "bent_wall.step");
+        write(wavyWall(), "wavy_wall.step");
         write(viseJaws(), "vise_jaws.step");
         write(viseBase(), "vise_base.step");
         write(viseFixedJaw(), "vise_fixed_jaw.step");

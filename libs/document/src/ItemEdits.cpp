@@ -1133,8 +1133,9 @@ Json setupWorkholding(Document& doc, const Json& args) {
             if (std::ranges::any_of(walls, [&](const ShapeRef& o) { return o.sameShape(w); })) {
                 refuse(command, at + "/face", "a face has one wall relief");
             }
-            Vec3 start(-1e6, -1e3, -1.0); // the lower X, then Y, then Z
-            if (list[i].contains("start")) {
+            Vec3 start(-1e6, -1e3, -1.0); // of a face all the way round: its lowest X
+            const bool hasStart = list[i].contains("start");
+            if (hasStart) {
                 const Json& given = list[i].at("start");
                 if (!given.is_array() || given.size() != 3 ||
                     !std::ranges::all_of(given, [](const Json& v) { return v.is_number(); })) {
@@ -1144,9 +1145,12 @@ Json setupWorkholding(Document& doc, const Json& args) {
                     Vec3(given[0].get<double>(), given[1].get<double>(), given[2].get<double>());
             }
             try {
-                w.start =
-                    softJawReliefAt(doc, now, SoftJawReliefRow::Kind::Wall, w.type, w.index, start)
-                        .start;
+                const SoftJawReliefRow wall =
+                    softJawReliefAt(doc, now, SoftJawReliefRow::Kind::Wall, w.type, w.index, start);
+                // Without a start, the end with the lower X, then Y, then Z.
+                const Vec3 on = wall.end - wall.start;
+                const int k = std::abs(on.x()) > 1e-6 ? 0 : std::abs(on.y()) > 1e-6 ? 1 : 2;
+                w.start = !hasStart && on[k] < -1e-6 ? wall.end : wall.start;
             } catch (const Error& e) {
                 refuse(command, at + "/face", e.what());
             }
