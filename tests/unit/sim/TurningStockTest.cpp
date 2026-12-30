@@ -549,7 +549,7 @@ TEST_CASE("finishing past the back end goes straight on behind the part (#621)",
     // follows the chamfer: it goes on down it until the nose is clear of the rear edge.
     const bool follows = chamfer > 0.0 && std::string(insert) == "V";
     const double down = follows ? 0.4 * (1.0 - std::cos(degToRad(45.0))) : 0.0;
-    const auto check = [&](const toolpath::Toolpath& tp, bool finished) {
+    const auto check = [&](const toolpath::Toolpath& tp, bool finished, bool inControl) {
         double end = 0.0, deepest = 1e9;
         for (const toolpath::Move& m : tipPath(tp, b.tool).moves) {
             const double z = sign * m.end.z();
@@ -561,9 +561,9 @@ TEST_CASE("finishing past the back end goes straight on behind the part (#621)",
                 deepest = std::min(deepest, way * (m.end.x() - atBack));
             }
         }
-        // A finish goes on by its nose radius, 0.4.
+        // In control the insert stops there, otherwise its nose's center does (radius 0.4).
         CHECK(end < kBack - kPast + 1e-3);
-        CHECK(end > kBack - kPast - 0.4 - 1e-3);
+        CHECK(end > kBack - kPast - (inControl ? 0.0 : 0.4) - 1e-3);
         CHECK(deepest > -down - 2e-3);
         CHECK((!finished || !follows || deepest < -down + 2e-3));
         LatheStock stock(g.stock);
@@ -596,12 +596,12 @@ TEST_CASE("finishing past the back end goes straight on behind the part (#621)",
         TurnFinishParams finish;
         finish.inControl = inControl;
         past(finish);
-        check(turnFinish(g, finish, b.context()), true);
+        check(turnFinish(g, finish, b.context()), true, inControl);
     }
     TurnRoughParams rough;
     rough.profilePass = true;
     past(rough);
-    check(turnRough(g, rough, b.context()), false);
+    check(turnRough(g, rough, b.context()), false, false);
 }
 
 TEST_CASE("roughing's last pass runs its full length at any diameter (#622)",
