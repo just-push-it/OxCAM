@@ -999,16 +999,77 @@ Json setupWorkholding(Document& doc, const Json& args) {
         const std::vector<ShapeRef> solid = geometryRefs(
             doc, args.at("keep_solid"), command, "/keep_solid", {stops.begin(), stops.end()});
         for (std::size_t i = 0; i < solid.size(); ++i) {
-            if (std::ranges::none_of(stops,
-                                     [&](const SoftJawStop& s) { return s.sameShape(solid[i]); })) {
-                refuse(command, fmt::format("/keep_solid/{}", i), "that is not one of the stops");
+            if (solid[i].type != cad::SubShapeType::Face || solid[i].modelId != now.modelId) {
+                refuse(command, fmt::format("/keep_solid/{}", i),
+                       "the jaw stays solid at a face of the setup's part");
             }
         }
         DocumentEditor::modify(doc, "Set up workholding", [&](Project& p) {
-            for (SoftJawStop& s : p.findSetup(setupId)->workholding->softJaws->stops) {
+            SoftJaws& set = *p.findSetup(setupId)->workholding->softJaws;
+            set.solid = solid;
+            for (SoftJawStop& s : set.stops) {
                 s.keepSolid =
-                    std::ranges::any_of(solid, [&](const ShapeRef& r) { return s.sameShape(r); });
+                    std::erase_if(set.solid, [&](const ShapeRef& r) { return s.sameShape(r); }) > 0;
             }
+        });
+    }
+    if (args.contains("reliefs")) {
+        const Setup& now = *doc.project().findSetup(setupId);
+        if (!now.workholding || !now.workholding->softJaws) {
+            refuse(command, "/reliefs", "the setup's vise has no soft jaws of its own to cut");
+        }
+        std::vector<ShapeRef> kept;
+        for (const SoftJawRelief& r : now.workholding->softJaws->reliefs) {
+            kept.push_back(r);
+            if (r.into) {
+                kept.push_back(*r.into);
+            }
+        }
+        std::vector<SoftJawRelief> reliefs;
+        const Json& list = args.at("reliefs");
+        for (std::size_t i = 0; i < list.size(); ++i) {
+            const std::string at = fmt::format("/reliefs/{}", i);
+            for (const auto& [key, value] : list[i].items()) {
+                if (key != "corner" && key != "size" && key != "into") {
+                    refuse(command, at + "/" + key, "a relief has corner, size and into");
+                }
+            }
+            if (!list[i].contains("corner") || !list[i].contains("size")) {
+                refuse(command, at, "a relief needs its corner and its size");
+            }
+            if (!list[i].at("size").is_number() || !(list[i].at("size").get<double>() >= 0.0)) {
+                refuse(command, at + "/size", "the cutter diameter in mm, 0 or more");
+            }
+            SoftJawRelief r{geometryRefs(doc, Json::array({list[i].at("corner")}), command,
+                                         at + "/corner", kept)
+                                .front(),
+                            list[i].at("size").get<double>(),
+                            {}};
+            if (r.type == cad::SubShapeType::Vertex || r.modelId != now.modelId) {
+                refuse(command, at + "/corner",
+                       "an upright edge or round face of the setup's part");
+            }
+            if (list[i].contains("into")) {
+                r.into = geometryRefs(doc, Json::array({list[i].at("into")}), command, at + "/into",
+                                      kept)
+                             .front();
+                const cad::Model& part = *doc.model(*now.modelId);
+                const std::vector<int> edges = r.type == cad::SubShapeType::Edge
+                                                   ? std::vector<int>{r.index}
+                                                   : cad::faceEdges(part, r.index);
+                if (r.into->type != cad::SubShapeType::Face || r.into->modelId != now.modelId ||
+                    std::ranges::none_of(edges, [&](int e) {
+                        const auto beside = cad::facesAround(part, cad::SubShapeType::Edge, e);
+                        return (r.type == cad::SubShapeType::Edge || r.into->index != r.index) &&
+                               std::ranges::find(beside, r.into->index) != beside.end();
+                    })) {
+                    refuse(command, at + "/into", "one of the faces that meet at the corner");
+                }
+            }
+            reliefs.push_back(std::move(r));
+        }
+        DocumentEditor::modify(doc, "Set up workholding", [&](Project& p) {
+            p.findSetup(setupId)->workholding->softJaws->reliefs = reliefs;
         });
     }
     return queries::setupGet(doc, Json{{"setup", setupId.toString()}});

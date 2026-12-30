@@ -255,6 +255,11 @@ the GitHub release takes its notes from it, so every release needs its section b
   its new soft jaws start with. Where the fixed jaw is cleared behind an overhang and so has no wall at a stop, OxCAM
   asks whether to keep it solid there. Scripts use `stops`, `keep_solid` and `moving_jaw` with
   `setup.workholding`
+- **The soft jaws' reliefs are listed in the workholding window** (#578), and each corner can have its own
+  size, be cut into one of its walls only so that a stop beside it stays whole, or be removed. Clicking a
+  row lights the spot up on the part, and clicking the spot selects its row; a double click turns the view to it. The list also shows where the
+  jaws are cleared behind an overhang, and **Keep solid** there no longer needs a stop. Scripts use `reliefs`
+  and `keep_solid` with `setup.workholding`
 - **The setup's workholding window opens at the size and place you left it** (#593), and **Stock** and
   **Part** next to **Fit** hide them in its view, so the jaws' pockets can be seen
 - **Soft jaws are easy to see without the part** (#616). In the workholding window, with **Part** unticked,

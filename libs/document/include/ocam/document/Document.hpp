@@ -81,6 +81,7 @@ struct SoftJawsReport {
     Uuid blanks;            ///< Their blanks.
     Uuid setup;             ///< The setup that cuts them.
     ModelReplacement picks; ///< What was picked on jaws made again.
+    std::vector<std::string> warnings;
 };
 
 /// Calls `visit` on every face, edge or vertex reference of the project: operations' geometry,
