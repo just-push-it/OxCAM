@@ -39,6 +39,7 @@ using geom2d::Regions;
 constexpr double kChord = 2e-4;  ///< Arcs cut into chords for the 2D work [mm].
 constexpr double kFit = 1e-3;    ///< Arcs found again in an outline [mm].
 constexpr double kSame = 5e-3;   ///< Outlines nearer than this are one [mm].
+constexpr double kCut = 1.0;     ///< What is cut out is right within this [mm3].
 constexpr double kMeet = 0.2;    ///< How far on two outlines meet that come that near [mm].
 constexpr double kBeside = 1e-4; ///< A section just above or below a height [mm].
 constexpr double kClear = 1e-4;  ///< A bolt no further into a pocket than this is clear [mm].
@@ -2290,7 +2291,7 @@ std::vector<Pocket> pocketsOf(const Outlines& part, const SoftJawCut& jaw, const
 /// What is cut out of the jaw for its pockets, up to `above`, in one or more pieces: the highest
 /// one's outline down to the lowest floor, less the steps under the higher floors. Cut one by one,
 /// the pockets would leave a line round the walls at each floor.
-std::vector<cad::Model> pocketSolids(const std::vector<Pocket>& pockets, double above) {
+std::vector<cad::Model> cutOut(const std::vector<Pocket>& pockets, double above) {
     const double bottom = pockets.front().floor;
     std::vector<cad::Model> steps;
     for (std::size_t i = 1; i < pockets.size(); ++i) {
@@ -2313,6 +2314,142 @@ std::vector<cad::Model> pocketSolids(const std::vector<Pocket>& pockets, double 
         out.push_back(std::move(solid));
     }
     return out;
+}
+
+/// The outline with its arcs of up to that radius as lines within the fit.
+Polyline withoutRounds(const Polyline& loop, double radius) {
+    const auto& v = loop.vertices();
+    std::vector<geom2d::Vertex> out;
+    for (std::size_t i = 0; i < v.size(); ++i) {
+        const Vec2& end = v[(i + 1) % v.size()].p;
+        const auto arc = geom2d::arcFromBulge(v[i].p, end, v[i].bulge);
+        if (!arc || arc->radius > radius) {
+            out.push_back(v[i]);
+            continue;
+        }
+        std::vector<Vec2> p = Polyline({v[i], {end, 0.0}}, false).discretize(kFit);
+        p.pop_back();
+        for (const Vec2& q : p) {
+            out.push_back({q, 0.0});
+        }
+    }
+    return {std::move(out), true};
+}
+
+/// The solids of cutOut, as large as the outlines have them. Where a round as small as the
+/// clearance runs into a round of the part, a cut between solids can take nothing away and not say
+/// so (#643); with that round as short lines it does.
+std::vector<cad::Model> pocketSolids(std::vector<Pocket> pockets, double above, double clearance) {
+    double volume = 0.0;
+    for (std::size_t i = 0; i < pockets.size(); ++i) {
+        const double top = i + 1 < pockets.size() ? pockets[i + 1].floor : above;
+        volume += geom2d::totalArea(pockets[i].area) * (top - pockets[i].floor);
+    }
+    std::vector<cad::Model> out = cutOut(pockets, above);
+    const auto off = [&](const std::vector<cad::Model>& solids) {
+        double all = 0.0;
+        for (const cad::Model& solid : solids) {
+            all += solid.info().volume;
+        }
+        return std::abs(all - volume);
+    };
+    if (off(out) > kCut) {
+        for (std::size_t i = 0; i + 1 < pockets.size(); ++i) {
+            for (Region& r : pockets[i].area) {
+                r.outer = withoutRounds(r.outer, std::max(1.0, clearance + 0.01));
+            }
+        }
+        std::vector<cad::Model> other = cutOut(pockets, above);
+        if (off(other) < off(out)) {
+            return other;
+        }
+    }
+    return out;
+}
+
+/// A floor of the finished jaw that is not where its pocket has it: how deep it is, and how deep it
+/// should be. Both are meshes, looked at from above in many places on each floor.
+std::optional<std::pair<double, double>> wrongFloor(const geom3d::Mesh& finished,
+                                                    const geom3d::Mesh& blank,
+                                                    const std::vector<Pocket>& pockets) {
+    constexpr double kIn = 0.05;  // off the walls [mm]
+    constexpr double kOff = 0.01; // [mm]
+    constexpr double kAcross = 40.0;
+    // Where a line straight up at `p` goes through the mesh: how high, and whether out of it.
+    const auto heightsAt = [](const geom3d::Mesh& mesh, const Vec2& p) {
+        std::vector<std::pair<double, bool>> out;
+        for (std::size_t t = 0; t < mesh.triangles.size(); ++t) {
+            const auto& [i, j, k] = mesh.triangles[t];
+            const Vec3& a = mesh.vertices[i];
+            const Vec3& b = mesh.vertices[j];
+            const Vec3& c = mesh.vertices[k];
+            const auto turn = [&p](const Vec3& from, const Vec3& to) {
+                return (to.x() - from.x()) * (p.y() - from.y()) -
+                       (to.y() - from.y()) * (p.x() - from.x());
+            };
+            const double u = turn(b, c);
+            const double v = turn(c, a);
+            const double w = turn(a, b);
+            const double all = u + v + w;
+            if (std::abs(all) > 1e-12 &&
+                ((u >= 0.0 && v >= 0.0 && w >= 0.0) || (u <= 0.0 && v <= 0.0 && w <= 0.0))) {
+                out.emplace_back((u * a.z() + v * b.z() + w * c.z()) / all, all > 0.0);
+            }
+        }
+        return out;
+    };
+    // Only there is a floor: a pocket goes on past the blank.
+    geom2d::Aabb2 bounds;
+    for (const Vec3& v : blank.vertices) {
+        bounds.extend(Vec2(v.x(), v.y()));
+    }
+    const Regions within{{Polyline::rectangle(bounds.min, bounds.max), {}}};
+    for (std::size_t i = 0; i < pockets.size(); ++i) {
+        const double floor = pockets[i].floor;
+        Regions area = geom2d::intersect(pockets[i].area, within, kClip);
+        if (i > 0) {
+            area = geom2d::subtract(area, pockets[i - 1].area, kClip);
+        }
+        area = geom2d::offset(area, -kIn, kClip);
+        for (const Region& r : area) {
+            std::vector<Vec2> places{geom2d::interiorPoint(r)};
+            const geom2d::Aabb2 box = r.bounds();
+            const Vec2 apart = ((box.max - box.min) / kAcross).cwiseMax(0.1);
+            for (double x = box.min.x() + 0.37 * apart.x(); x < box.max.x(); x += apart.x()) {
+                for (double y = box.min.y() + 0.41 * apart.y(); y < box.max.y(); y += apart.y()) {
+                    if (r.outer.contains({x, y}) &&
+                        std::ranges::none_of(
+                            r.holes, [&](const Polyline& h) { return h.contains({x, y}); })) {
+                        places.emplace_back(x, y);
+                    }
+                }
+            }
+            for (const Vec2& p : places) {
+                const auto cut = heightsAt(finished, p);
+                if (cut.empty()) {
+                    continue;
+                }
+                const auto [top, up] = std::ranges::max(cut);
+                if (!up) {
+                    continue; // the mesh has a face missing here
+                }
+                if (top > floor + kOff) {
+                    return std::pair(-top, -floor);
+                }
+                if (top >= floor - kOff) {
+                    continue;
+                }
+                // Lower is right only where the blank has nothing there: the next face up, if any,
+                // is not one out of it.
+                auto over = heightsAt(blank, p);
+                std::erase_if(over, [&](const auto& at) { return at.first <= floor - 0.5 * kOff; });
+                if (!over.empty() && std::ranges::min(over).second) {
+                    return std::pair(-top, -floor);
+                }
+            }
+        }
+    }
+    return std::nullopt;
 }
 
 /// How far up into the pockets the solids stand that are in the jaw, whose bounds are `jaw`;
@@ -2990,7 +3127,7 @@ std::array<cad::Model, 2> cutSoftJaws(const SoftJawBlanks& in, double gap, doubl
         const double above = std::max(boxes[j].max.z(), 0.0) + kOver;
         out[j] = in.blanks[j];
         double least = out[j].info().volume;
-        for (const cad::Model& solid : pocketSolids(pockets, above)) {
+        for (const cad::Model& solid : pocketSolids(pockets, above, clearance)) {
             cancel.throwIfCancelled();
             least -= solid.info().volume;
             out[j] = cad::subtracted(out[j], solid);
@@ -3001,8 +3138,13 @@ std::array<cad::Model, 2> cutSoftJaws(const SoftJawBlanks& in, double gap, doubl
         if (out[j].info().solids != in.blanks[j].info().solids) {
             throw userError(fmt::format("the pocket cuts {} in pieces", in.names[j]));
         }
-        // The blank may be hollow below or behind.
         const geom3d::Mesh mesh = cad::tessellate(in.blanks[j], {0.002, 0.1});
+        if (const auto wrong = wrongFloor(cad::tessellate(out[j], {0.002, 0.1}), mesh, pockets)) {
+            throw userError(fmt::format("the pocket in {} comes out {} deep instead of {}",
+                                        in.names[j], lengthText(wrong->first, unit),
+                                        lengthText(wrong->second, unit)));
+        }
+        // The blank may be hollow below or behind.
         for (const Pocket& p : pockets) {
             if (opensBottom(mesh, p)) {
                 throw userError(fmt::format(

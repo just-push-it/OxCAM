@@ -286,6 +286,10 @@ the GitHub release takes its notes from it, so every release needs its section b
   part relieves the jaws there: a point of the jaw is cut off straight, an inside corner gets a round relief.
   **Wall** and a click on a face cuts that wall deeper, all of it or **From** one distance **To** another.
   Scripts use `reliefs` and `walls` with `setup.workholding`
+- **Fixed: a soft jaw could come out too shallow for a part with a shoulder and rounded corners** (#643), with a
+  **Clearance** above 0. The pocket stopped at the shoulder's floor, and nothing said so.
+  Generate soft jaws you cut for such a part again. OxCAM now also checks the depth of every floor after
+  generating, and refuses a jaw that is wrong
 - **The setup's workholding window opens at the size and place you left it** (#593), and **Stock** and
   **Part** next to **Fit** hide them in its view, so the jaws' pockets can be seen
 - **Soft jaws are easy to see without the part** (#616). In the workholding window, with **Part** unticked,
