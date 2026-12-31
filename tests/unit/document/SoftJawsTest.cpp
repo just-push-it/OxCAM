@@ -359,6 +359,24 @@ TEST_CASE("soft jaws are cut to the full depth beside a shoulder that ends in ro
     }
 }
 
+TEST_CASE("a jaw hollow under its pocket is not taken for one cut too deep",
+          "[document][softjaws]") {
+    // A slot along the jaw under the pocket's floor, its ceiling at -4 and past `step` at -3. The
+    // floor is looked at right on the step, the middle of the pocket.
+    const double step = GENERATE(-10.25, -10.75);
+    SoftJawBlanks in = between(cad::boxSolid({-20, -30, -6}, {40, 60, 20}), 3);
+    const double y = -in.blanks[0].info().bounds.max.y() - 10;
+    for (const double wide : {8.0, 0.0}) {
+        const cad::Model slot =
+            cad::boxSolid({step - wide, y, -20}, {wide + 4, -2 * y, wide > 0 ? 16.0 : 17.0});
+        in.blanks[0] = cad::subtracted(in.blanks[0], slot);
+    }
+    const auto jaws = cut(in, 3);
+    // The pocket, less what the slot had taken of it.
+    CHECK(std::abs(in.blanks[0].info().volume - jaws[0].info().volume -
+                   60 * (18.5 * 6 - 12 * 2 - 4 * 1)) < 0.01);
+}
+
 TEST_CASE("corner relief lets the cutter's edge reach the corner", "[document][softjaws]") {
     // A plain block's corner at (20, 30): the pocket holds a 6 mm cutter that touches its tip.
     const cad::Model block = cad::boxSolid({-20, -30, -6}, {40, 60, 20});

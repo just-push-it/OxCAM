@@ -2398,18 +2398,25 @@ std::optional<std::pair<double, double>> wrongFloor(const geom3d::Mesh& finished
         }
         return out;
     };
+    // Only there is a floor: a pocket goes on past the blank.
+    geom2d::Aabb2 bounds;
+    for (const Vec3& v : blank.vertices) {
+        bounds.extend(Vec2(v.x(), v.y()));
+    }
+    const Regions within{{Polyline::rectangle(bounds.min, bounds.max), {}}};
     for (std::size_t i = 0; i < pockets.size(); ++i) {
         const double floor = pockets[i].floor;
-        Regions area = i == 0 ? pockets[i].area
-                              : geom2d::subtract(pockets[i].area, pockets[i - 1].area, kClip);
+        Regions area = geom2d::intersect(pockets[i].area, within, kClip);
+        if (i > 0) {
+            area = geom2d::subtract(area, pockets[i - 1].area, kClip);
+        }
         area = geom2d::offset(area, -kIn, kClip);
         for (const Region& r : area) {
             std::vector<Vec2> places{geom2d::interiorPoint(r)};
             const geom2d::Aabb2 box = r.bounds();
-            const Vec2 size = box.max - box.min;
-            const double apart = std::max(size.maxCoeff() / kAcross, 0.1);
-            for (double x = box.min.x() + 0.37 * apart; x < box.max.x(); x += apart) {
-                for (double y = box.min.y() + 0.41 * apart; y < box.max.y(); y += apart) {
+            const Vec2 apart = ((box.max - box.min) / kAcross).cwiseMax(0.1);
+            for (double x = box.min.x() + 0.37 * apart.x(); x < box.max.x(); x += apart.x()) {
+                for (double y = box.min.y() + 0.41 * apart.y(); y < box.max.y(); y += apart.y()) {
                     if (r.outer.contains({x, y}) &&
                         std::ranges::none_of(
                             r.holes, [&](const Polyline& h) { return h.contains({x, y}); })) {
@@ -2432,11 +2439,11 @@ std::optional<std::pair<double, double>> wrongFloor(const geom3d::Mesh& finished
                 if (top >= floor - kOff) {
                     continue;
                 }
-                // Lower is right only where the blank has nothing there.
-                const auto above = std::ranges::count_if(heightsAt(blank, p), [&](const auto& at) {
-                    return at.first > floor - 0.5 * kOff;
-                });
-                if (above % 2 == 1) {
+                // Lower is right only where the blank has nothing there: the next face up, if any,
+                // is not one out of it.
+                auto over = heightsAt(blank, p);
+                std::erase_if(over, [&](const auto& at) { return at.first <= floor - 0.5 * kOff; });
+                if (!over.empty() && std::ranges::min(over).second) {
                     return std::pair(-top, -floor);
                 }
             }
