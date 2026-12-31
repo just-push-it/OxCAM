@@ -3,7 +3,7 @@
 - **Status:** implemented
 - **Module:** libs/strategies (`rotaryContour`, `rotaryContourRuns`, `RotaryContour.cpp`; `appendWrapped` in `MultiAxis.cpp`),
   libs/cad (`edgeChains`, `faceChains`, `faceDistanceFromXAxis`, `edgeLoopAround`), libs/document (`wrappedContour`, `latheWrap`,
-  `outlineEdges`, `contourRuns`), apps/opencam-gui (Multi-axis group, geometry picking)
+  `outlineEdges`, `contourRuns`), apps/oxcam-gui (Multi-axis group, geometry picking)
 - **Patent gate:** low (citation only). Following a curve unrolled from a cylinder with a radial tool, on the line or offset
   from it, is the classic rotary-axis wrap of DL-0024 applied to a 2D contour (DL-0008); offsetting a region inward until it is
   gone is textbook pocketing. Nothing here chooses a tool axis: it is radial, as in DL-0024 and DL-0074.

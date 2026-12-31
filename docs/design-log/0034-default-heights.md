@@ -1,7 +1,7 @@
 # DL-0034: Default operation heights
 
 - **Status:** implemented
-- **Module:** libs/document (heights), apps/opencam-gui (heights rows)
+- **Module:** libs/document (heights), apps/oxcam-gui (heights rows)
 - **Patent gate:** low (no algorithm; conventions of CAM practice)
 - **Author(s):** OxCAM contributors
 

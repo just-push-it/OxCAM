@@ -4,7 +4,7 @@
 - **Module:** libs/tooling (`ToolType::FaceMill`, `ToolType::Dovetail`,
   `MillGeometry::cornerChamfer`, `taperAngle`, `bodyLength`, `toolProfile`,
   `importFusionTools`), libs/document (`generateToolpath`), libs/strategies (`Cutter`),
-  apps/opencam-gui (`ToolLibraryDialog`), `schemas/toollib.v3.schema.json`
+  apps/oxcam-gui (`ToolLibraryDialog`), `schemas/toollib.v3.schema.json`
 - **Patent gate:** low. These are descriptions of cutter shapes: a revolved outline made of
   lines and one tangent arc. No machining method is added.
 - **Author(s):** OxCAM contributors

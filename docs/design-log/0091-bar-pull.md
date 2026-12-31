@@ -5,7 +5,7 @@
   (`MachineFunction`, `Move::function`), libs/strategies (`barPull`, `bar_pull`), libs/sim
   (`LatheStock::heldBar`, `LatheStock::pulled`, `barPulledBy`), libs/document (`trailingBarPull`,
   `latheStockBefore`, `simulateLatheSetup`, the machine check), libs/post (`NcOp::Chuck`,
-  `NcOp::BarFeeder`, NC program version 7, `oxcam:fanuc`), apps/opencam-gui
+  `NcOp::BarFeeder`, NC program version 7, `oxcam:fanuc`), apps/oxcam-gui
 - **Patent gate:** low (citation only). A sequence of straight moves and machine functions that any
   bar-fed lathe's manual describes; no algorithm.
 - **Author(s):** OxCAM contributors

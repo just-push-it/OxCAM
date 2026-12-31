@@ -3,7 +3,7 @@
 - **Status:** implemented (the document model, the commands, the sketch mode in the GUI, and
   sketches as a machining boundary kind; issue #88)
 - **Module:** libs/document (`Sketch`, `solveSketch`, `sketchProfiles`, `sketchPlane`,
-  `sketchBoundary`, the `sketch.*` commands), apps/opencam-gui (`SketchEditor`, the project
+  `sketchBoundary`, the `sketch.*` commands), apps/oxcam-gui (`SketchEditor`, the project
   tree's Sketches, `PropertyPanel`'s sketch page and chooser)
 - **Patent gate:** low (citation only). Dimension-driven 2D sketches on a plane are textbook CAD;
   the solver is DL-0104.

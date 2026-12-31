@@ -35,8 +35,7 @@ void installTranslations() {
     const QLocale locale = chosen.isEmpty() ? QLocale::system() : QLocale(chosen);
     // The application's own texts, then Qt's (standard buttons and dialogs) where installed.
     auto* own = new QTranslator(QCoreApplication::instance());
-    if (own->load(locale, QStringLiteral("opencam"), QStringLiteral("_"),
-                  QStringLiteral(":/i18n"))) {
+    if (own->load(locale, QStringLiteral("oxcam"), QStringLiteral("_"), QStringLiteral(":/i18n"))) {
         QCoreApplication::installTranslator(own);
     } else {
         delete own;
@@ -52,10 +51,10 @@ void installTranslations() {
 
 QStringList availableLanguages() {
     QStringList names;
-    const QString prefix = QStringLiteral("opencam_");
+    const QString prefix = QStringLiteral("oxcam_");
     for (const QString& file :
          QDir(QStringLiteral(":/i18n")).entryList({prefix + QStringLiteral("*.qm")}, QDir::Files)) {
-        names << file.mid(prefix.size()).chopped(3); // "opencam_de.qm" -> "de"
+        names << file.mid(prefix.size()).chopped(3); // "oxcam_de.qm" -> "de"
     }
     return names;
 }

@@ -5,7 +5,7 @@
 - **Module:** libs/strategies (`boundaryParams`, `selectsGeometry`, `geometryUseOf`,
   `ZLevelRoughParams::boundary`, `FlatFinishParams::boundary`), libs/document
   (`machiningBoundary`, `planView`, `selectedContours`), libs/cad (`edgeLoops`),
-  apps/opencam-gui (`PropertyPanel`)
+  apps/oxcam-gui (`PropertyPanel`)
 - **Patent gate:** low (citation only). Clipping toolpaths to a region and offsetting it by the
   tool radius are textbook.
 - **Author(s):** OxCAM contributors

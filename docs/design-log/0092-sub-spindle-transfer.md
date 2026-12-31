@@ -6,7 +6,7 @@
   (`spindle_transfer`, `ParamKind::Feed`), libs/document (`transferOperation`, `transferTarget`,
   `transferInto`, `transferGrip`, `pickOffZ2`, `latheWorkMount`, `lowerSetup`, `postSetup`), libs/post
   (`NcOp::SubAxis`, `NcOp::SpindleSync`, `NcInstr::sub`, `NcOperation::subSpindle`,
-  `PostManifest::subSpindle`, `oxcam:fanuc`), apps/opencam-gui
+  `PostManifest::subSpindle`, `oxcam:fanuc`), apps/oxcam-gui
 - **Patent gate:** low (citation only). Where two frames line up, and a fixed order of machine
   functions; no algorithm.
 - **Author(s):** OxCAM contributors

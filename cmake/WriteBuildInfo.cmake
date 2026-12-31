@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: OxCAM contributors
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
-# Writes OUTPUT, the definitions of apps/opencam-gui/BuildInfo.hpp, for the source tree SOURCE_DIR
+# Writes OUTPUT, the definitions of apps/oxcam-gui/BuildInfo.hpp, for the source tree SOURCE_DIR
 # of version VERSION. Runs on every build, and touches the file only when something changed.
 #
 # A release is a build of the tag v<VERSION> without local changes. The release workflow's Linux

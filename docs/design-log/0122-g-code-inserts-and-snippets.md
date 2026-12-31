@@ -3,7 +3,7 @@
 - **Status:** implemented (#247)
 - **Module:** libs/document (`Snippets`, `Generate`, `Simulate`, `PostSetup`, the snippet
   commands), libs/post (`Lower`, the `stop` and `raw` instructions, `Engine`, `Backplot`),
-  libs/machine (`Link`), the Fanuc base and Haas mill posts, apps/opencam-gui (G-code menu,
+  libs/machine (`Link`), the Fanuc base and Haas mill posts, apps/oxcam-gui (G-code menu,
   insert page, Libraries > Snippet Library)
 - **Patent gate:** low; text put between blocks of a program, as every CAM system lets a user do
 - **Author(s):** OxCAM contributors

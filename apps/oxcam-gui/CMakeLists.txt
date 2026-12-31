@@ -233,17 +233,23 @@ if(UNIX AND NOT APPLE)
         RENAME oxcam.svg)
 endif()
 
-# Translations (docs/translations.md): translations/opencam_<language>.ts, compiled by Qt's
+# Translations (docs/translations.md): translations/oxcam_<language>.ts, compiled by Qt's
 # lrelease and embedded under :/i18n. Qt's Linguist tools are optional: a Qt installation, a
 # distribution's Qt 6 tools package or `pip install PySide6-Essentials` provide them; point
 # OCAM_QT_TOOLS_DIR at their folder when they are not on the PATH. Without lrelease the
 # interface is in English only.
 set(OCAM_QT_TOOLS_DIR "" CACHE PATH "Folder with Qt's lupdate and lrelease (optional)")
-find_program(OCAM_LUPDATE NAMES lupdate lupdate-qt6
+# A tool found earlier may be gone since (a deleted Python environment): look for it again.
+foreach(tool OCAM_LUPDATE OCAM_LRELEASE)
+    if(${tool} AND NOT EXISTS "${${tool}}")
+        unset(${tool} CACHE)
+    endif()
+endforeach()
+find_program(OCAM_LUPDATE NAMES lupdate lupdate-qt6 pyside6-lupdate
     HINTS ${OCAM_QT_TOOLS_DIR} ${QT6_INSTALL_PREFIX}/${QT6_INSTALL_BINS})
-find_program(OCAM_LRELEASE NAMES lrelease lrelease-qt6
+find_program(OCAM_LRELEASE NAMES lrelease lrelease-qt6 pyside6-lrelease
     HINTS ${OCAM_QT_TOOLS_DIR} ${QT6_INSTALL_PREFIX}/${QT6_INSTALL_BINS})
-file(GLOB OCAM_TS_FILES CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/translations/opencam_*.ts)
+file(GLOB OCAM_TS_FILES CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/translations/oxcam_*.ts)
 if(OCAM_LRELEASE AND OCAM_TS_FILES)
     set(qm_files)
     foreach(ts IN LISTS OCAM_TS_FILES)

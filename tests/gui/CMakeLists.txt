@@ -137,7 +137,7 @@ ocam_add_memory_cap(oxcam-gui-test 0)
 set_target_properties(oxcam-gui-test PROPERTIES AUTOMOC ON)
 # Runs from bin/ beside oxcam-gui, which copies Qt's platform plugin there.
 add_dependencies(oxcam-gui-test oxcam-gui)
-set(OCAM_GUI_SOURCE_DIR ${PROJECT_SOURCE_DIR}/apps/opencam-gui)
+set(OCAM_GUI_SOURCE_DIR ${PROJECT_SOURCE_DIR}/apps/oxcam-gui)
 
 # Needs a display (use xvfb-run on headless Linux). Label "gui" so CI can select it.
 add_test(NAME gui.smoke_test

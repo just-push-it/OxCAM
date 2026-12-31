@@ -3,7 +3,7 @@
 - **Status:** implemented
 - **Module:** libs/tooling (`MillGeometry::singlePoint`, `minPitch`, `maxPitch`,
   `Tool::validate`, `toolProfile`, `importFusionTools`), libs/strategies (`threadMill`),
-  apps/opencam-gui (`ToolLibraryDialog`, `ImportReportDialog`),
+  apps/oxcam-gui (`ToolLibraryDialog`, `ImportReportDialog`),
   `schemas/toollib.v4.schema.json`
 - **Patent gate:** low. A tool's description (a range of pitches, a revolved outline of lines
   and arcs) and a check of an operation's value against it. No machining method is added.

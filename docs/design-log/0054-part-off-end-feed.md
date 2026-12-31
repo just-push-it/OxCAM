@@ -3,7 +3,7 @@
 - **Status:** implemented
 - **Module:** libs/tooling (`CuttingPreset::partOffEndFeed`, `ToolLibrary`), libs/document
   (`PresetOverrides`, `adoptExplicitFeeds`), libs/strategies (`Feeds::partOffEnd`, `turnPartOff`),
-  apps/opencam-gui (`CuttingPresetDialog`, `PropertyPanel`, `ToolLibraryDialog`)
+  apps/oxcam-gui (`CuttingPresetDialog`, `PropertyPanel`, `ToolLibraryDialog`)
 - **Patent gate:** low (citation only). A feed value.
 - **Author(s):** OxCAM contributors
 

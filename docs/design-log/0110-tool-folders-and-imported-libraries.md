@@ -3,7 +3,7 @@
 - **Status:** implemented
 - **Module:** libs/tooling (`Tool::folder`, `ToolLibrary::folders`, `ToolNumbers`,
   `importFusionTools`, `addImported`), libs/document (`toollib.set`, `saveLibraryChange`),
-  apps/opencam-gui (`ToolLibraryDialog`), `schemas/toollib.v2.schema.json`
+  apps/oxcam-gui (`ToolLibraryDialog`), `schemas/toollib.v2.schema.json`
 - **Patent gate:** low. Reading a data file and sorting tools into folders are bookkeeping;
   no machining method is involved.
 - **Author(s):** OxCAM contributors

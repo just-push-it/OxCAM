@@ -2,7 +2,7 @@
 
 - **Status:** implemented
 - **Module:** libs/tooling (`SolidBar`, `makeSolidBoringBar`, `fitSolidBar`, `turningBody`),
-  libs/document (`generateToolpath`), apps/opencam-gui (`ToolLibraryDialog`, `ToolProfileView`)
+  libs/document (`generateToolpath`), apps/oxcam-gui (`ToolLibraryDialog`, `ToolProfileView`)
 - **Patent gate:** low (citation only). Catalogue dimensions, and plain geometry.
 - **Author(s):** OxCAM contributors
 

@@ -3,7 +3,7 @@
 - **Status:** implemented
 - **Module:** libs/tooling (`holeToolOutline`), libs/strategies (`turnRough`, `hole_depth`),
   libs/document (`generateToolpath`, `latheStockBefore`, `simulateSetup`), libs/machine (`solve`),
-  libs/post (`Lower`, `FanucLathe`, back-plot), apps/opencam-gui
+  libs/post (`Lower`, `FanucLathe`, back-plot), apps/oxcam-gui
 - **Patent gate:** low (citation only). A tool fed along the spindle axis and plain geometry in the
   lathe plane; G-code syntax facts come from controller documentation.
 - **Author(s):** OxCAM contributors

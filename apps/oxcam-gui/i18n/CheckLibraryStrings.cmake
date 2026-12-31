@@ -3,7 +3,7 @@
 #
 # Test gui.library_strings: writes the libraries' texts with oxcam-i18n-strings (EXE) to OUT and
 # fails when they differ from the committed REF. To update REF:
-#   oxcam-i18n-strings apps/opencam-gui/i18n/LibraryStrings.cpp
+#   oxcam-i18n-strings apps/oxcam-gui/i18n/LibraryStrings.cpp
 
 execute_process(COMMAND ${EXE} ${OUT} RESULT_VARIABLE result)
 if(NOT result EQUAL 0)

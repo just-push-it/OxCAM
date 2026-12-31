@@ -2,7 +2,7 @@
 
 - **Status:** implemented
 - **Module:** libs/document (`Stock::workholdingFromSource`, `linksWorkholding`,
-  `workholdingSource`, `keepLinkedWorkholdings`, `posedForSetup`), apps/opencam-gui (setup
+  `workholdingSource`, `keepLinkedWorkholdings`, `posedForSetup`), apps/oxcam-gui (setup
   page, workholding dialog, placement dialog)
 - **Patent gate:** low (citation only). A change of frame of a rigid body.
 - **Author(s):** OxCAM contributors

@@ -2,7 +2,7 @@
 
 - **Status:** implemented (#220)
 - **Module:** libs/document (`Patterns`, `Generate`, `Simulate`, `PostSetup`, the folder
-  commands), libs/toolpath (`FixtureHit`), apps/opencam-gui (project tree, folder panel, view)
+  commands), libs/toolpath (`FixtureHit`), apps/oxcam-gui (project tree, folder panel, view)
 - **Patent gate:** low; rigid copies of a toolpath, as CAD patterns copy features
 - **Author(s):** OxCAM contributors
 

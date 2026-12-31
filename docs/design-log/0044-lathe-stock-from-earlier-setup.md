@@ -3,7 +3,7 @@
 - **Status:** implemented
 - **Module:** libs/document (`latheGeometry`, `carriedLatheStock`, `simulateSetup`,
   `toolpathInputKey`), libs/strategies (`turnRough`, `turnFinish`, `trimmedToStock`),
-  apps/opencam-gui (`--sim-last-setup`)
+  apps/oxcam-gui (`--sim-last-setup`)
 - **Patent gate:** low (citation only). A mirror in the lathe plane and plain geometry.
 - **Author(s):** OxCAM contributors
 

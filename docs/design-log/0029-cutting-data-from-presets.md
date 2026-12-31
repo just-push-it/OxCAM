@@ -2,7 +2,7 @@
 
 - **Status:** implemented
 - **Module:** libs/strategies (`presetStepDown`, `presetStepover`, the `*Params` readers),
-  libs/document (`PresetOverrides`, loading of older files), apps/opencam-gui (operation page)
+  libs/document (`PresetOverrides`, loading of older files), apps/oxcam-gui (operation page)
 - **Patent gate:** low (a data-model decision, no algorithm)
 - **Author(s):** OxCAM contributors
 

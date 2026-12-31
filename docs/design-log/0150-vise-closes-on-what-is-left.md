@@ -1,7 +1,7 @@
 # DL-0150: A vise in a later setup closes on what the earlier setups left
 
 - **Status:** implemented (#615)
-- **Module:** document (`Workholding`, `Simulate`, `Generate`, `Document`), view, apps/opencam-gui
+- **Module:** document (`Workholding`, `Simulate`, `Generate`, `Document`), view, apps/oxcam-gui
 - **Patent gate:** low; a measurement of the simulated stock
 - **Author(s):** OxCAM contributors
 

@@ -2,7 +2,7 @@
 
 - **Status:** implemented
 - **Module:** libs/machine (`Machine::liveTooling`, `liveMaxSpindle`, `hasYAxis`, machine file version 7),
-  data/machines, apps/opencam-gui (`MachineLibraryDialog`, `PropertyPanel`)
+  data/machines, apps/oxcam-gui (`MachineLibraryDialog`, `PropertyPanel`)
 - **Patent gate:** none. Facts about a machine.
 - **Author(s):** OxCAM contributors
 

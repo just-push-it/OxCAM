@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: OxCAM contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// Translations of the interface. The texts live in translations/opencam_<language>.ts (Qt
+// Translations of the interface. The texts live in translations/oxcam_<language>.ts (Qt
 // Linguist files); the build compiles them and embeds them under :/i18n when it finds Qt's
 // lrelease (docs/translations.md). Texts that come from the libraries are translated in their
 // own contexts: "Strategies" (the strategies' names, descriptions, parameters and choices) and

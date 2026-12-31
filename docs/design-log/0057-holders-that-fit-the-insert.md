@@ -1,7 +1,7 @@
 # DL-0057: A tool is offered the holders that fit its insert
 
 - **Status:** implemented
-- **Module:** libs/tooling (`InsertLocking`, `holderMismatches`, `clampingTakes`), apps/opencam-gui
+- **Module:** libs/tooling (`InsertLocking`, `holderMismatches`, `clampingTakes`), apps/oxcam-gui
   (`ToolLibraryDialog`, `HolderEditorCheck`)
 - **Patent gate:** low (citation only). ISO 1832 and ISO 5608 letters.
 - **Author(s):** OxCAM contributors

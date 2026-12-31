@@ -2,7 +2,7 @@
 
 - **Status:** implemented
 - **Module:** libs/tooling (`TurningHolderCode`, `holderStyleAngle`, `holderClearanceAngle`, `holderLength`),
-  apps/opencam-gui (`ToolLibraryDialog`, `HolderEditorCheck`)
+  apps/oxcam-gui (`ToolLibraryDialog`, `HolderEditorCheck`)
 - **Patent gate:** low (citation only). ISO 5608 letters.
 - **Author(s):** OxCAM contributors
 

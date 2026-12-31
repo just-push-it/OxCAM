@@ -4,7 +4,7 @@
 - **Module:** libs/tooling (`HolderKind`, `holds`, `ToolFamily`, `ToolFilter`, `visibleLength`,
   `gaugeLength`, `stickoutForGauge`; the `kind` of a holder in tool library files),
   libs/document (`PostSetup`), libs/sim (`ToolShape::fromTool`), libs/strategies (`Avoid`,
-  `MultiAxis`), apps/opencam-gui (`ToolLibraryDialog`, `ToolProfileView`)
+  `MultiAxis`), apps/oxcam-gui (`ToolLibraryDialog`, `ToolProfileView`)
 - **Patent gate:** low (no algorithm; data model and interface)
 - **Author(s):** OxCAM contributors
 

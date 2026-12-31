@@ -3,7 +3,7 @@
 - **Status:** implemented
 - **Module:** libs/strategies (`live_axes`, `live_c`), libs/document (`liveGoesAround`, `generateToolpath`, `simulateLatheSetup`),
   libs/sim (`latheStockDexels`, `clipToLathe`), libs/machine (`solveLiveHeld`, `solveLivePolar`), libs/post (`Polar`, `FanucLathe`,
-  back-plot), apps/opencam-gui (`SimulationPanel`, `PropertyPanel`)
+  back-plot), apps/oxcam-gui (`SimulationPanel`, `PropertyPanel`)
 - **Patent gate:** low (citation only). Polar interpolation and milling at a held C are ordinary mill-turn practice; code
   syntax from a controller's training manual.
 - **Author(s):** OxCAM contributors
