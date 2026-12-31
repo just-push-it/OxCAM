@@ -3,7 +3,7 @@
 - **Status:** implemented
 - **Module:** data/posts (`haas-classic-mill.js`), libs/post (`compareBackplot`,
   `BackplotResult::rotary`, `PostOption::limitedByMaxFeed`, NC program version 12),
-  libs/document (`postOptionsFor`), apps/opencam-gui (`PostOptionsForm`)
+  libs/document (`postOptionsFor`), apps/oxcam-gui (`PostOptionsForm`)
 - **Patent gate:** low (citation only)
 - **Author(s):** OxCAM contributors
 

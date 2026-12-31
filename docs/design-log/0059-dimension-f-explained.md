@@ -1,7 +1,7 @@
 # DL-0059: Dimension f says what it is
 
 - **Status:** implemented
-- **Module:** apps/opencam-gui (`ToolLibraryDialog`, `ToolProfileView`, `HolderEditorCheck`)
+- **Module:** apps/oxcam-gui (`ToolLibraryDialog`, `ToolProfileView`, `HolderEditorCheck`)
 - **Patent gate:** none. Labels and a drawing.
 - **Author(s):** OxCAM contributors
 

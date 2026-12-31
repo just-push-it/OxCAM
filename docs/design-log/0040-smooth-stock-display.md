@@ -5,7 +5,7 @@
 - **Module:** libs/sim (`Surface.hpp`: `contourStock`, `buildSurfaceMesh`, `CutColours`,
   `revolvedMesh`, `ProfileDistance`; `DisplayOptions::smooth`), libs/document
   (`simulatePartialLathe`, `latheDisplayMesh`, `SetupSimulation::partProfile`),
-  apps/opencam-gui (`SimulationPanel`, the preference)
+  apps/oxcam-gui (`SimulationPanel`, the preference)
 - **Patent gate:** proposed low (citation only), pending the review group. The methods used are
   older than 20 years (see "Patent notes"); several nearby approaches are flagged.
 - **Author(s):** OxCAM contributors
@@ -421,7 +421,7 @@ generally.
 - **Lathe display.** It revolves the whole profile every frame, which is cheap: thousands of
   triangles in well under a millisecond, plus the turning replay `simulatePartial` already does.
   Milling operations in a lathe setup (mill-turn, phase 10) are not drawn on it yet.
-- **Translations.** The new preference's texts are not in `translations/opencam_en.ts` yet. The
+- **Translations.** The new preference's texts are not in `translations/oxcam_en.ts` yet. The
   base branch's file is already behind its sources, so the next `update_translations` run picks
   them up with the rest.
 - **Triangle count** is not simplified (step 3).

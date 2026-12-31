@@ -1,7 +1,7 @@
 # DL-0149: Stock to leave on a lathe, on the diameter and along Z
 
 - **Status:** implemented (#605)
-- **Module:** strategies (`Turning`), document (`ProjectIo`), apps/opencam-gui (`OperationDefaults`)
+- **Module:** strategies (`Turning`), document (`ProjectIo`), apps/oxcam-gui (`OperationDefaults`)
 - **Patent gate:** low; the finishing allowances of a G71 roughing cycle [1], and a Minkowski sum [2]
 - **Author(s):** OxCAM contributors
 

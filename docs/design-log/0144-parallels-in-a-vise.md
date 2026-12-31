@@ -1,7 +1,7 @@
 # DL-0144: Parallels in a vise
 
 - **Status:** implemented
-- **Module:** libs/document (workholding templates, setups, `setup.workholding`), apps/opencam-gui
+- **Module:** libs/document (workholding templates, setups, `setup.workholding`), apps/oxcam-gui
   (Workholding Library, the setup's workholding window)
 - **Patent gate:** none (shop practice: two parallels under the stock)
 - **Author(s):** OxCAM contributors

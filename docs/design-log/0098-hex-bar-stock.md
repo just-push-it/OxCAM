@@ -3,7 +3,7 @@
 - **Status:** implemented
 - **Module:** libs/document (`StockKind::Hex`, `StockShape::hexCorners`, `hexFlatsAxis`,
   `resolveStock`, `stockMeshInWcs`, `stockInWcs`, `latheGeometry`, `rotaryStockRadius`),
-  apps/opencam-gui (setup page stock, 3D view)
+  apps/oxcam-gui (setup page stock, 3D view)
 - **Patent gate:** low (citation only). Elementary plane geometry of the regular hexagon.
 - **Author(s):** OxCAM contributors
 

@@ -1,7 +1,7 @@
 # DL-0147: The user folder on Windows
 
 - **Status:** implemented (#588)
-- **Module:** libs/foundation (`UserFolder`), apps/opencam-gui (`UserFiles`)
+- **Module:** libs/foundation (`UserFolder`), apps/oxcam-gui (`UserFiles`)
 - **Patent gate:** low; copying files
 - **Author(s):** OxCAM contributors
 

@@ -4,7 +4,7 @@
 - **Module:** libs/document (`HeightRef::HoleBottom`, `applyHoleBottom`, project format version 2),
   libs/strategies (`ParamPlace`, `TapParams::peck`), libs/toolpath (`CycleType::TapPeck`,
   `TapLeftPeck`), libs/post (`Lower`, back-plot, `PostOption::holeOperations`), data/posts,
-  apps/opencam-gui (`PropertyPanel`)
+  apps/oxcam-gui (`PropertyPanel`)
 - **Patent gate:** low (citation only). Code syntax from controllers' documentation.
 - **Author(s):** OxCAM contributors
 

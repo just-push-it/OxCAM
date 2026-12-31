@@ -2,7 +2,7 @@
 
 - **Status:** implemented
 - **Module:** libs/sim (`LatheStock`, `LatheThreadCut`, `LatheHoleCut`, `latheStockMesh`), libs/document
-  (`simulateSetup`, `latheDisplayMesh`, `SimulationCache`, `carriedLatheStock`), apps/opencam-gui
+  (`simulateSetup`, `latheDisplayMesh`, `SimulationCache`, `carriedLatheStock`), apps/oxcam-gui
   (`SimulationPanel`)
 - **Patent gate:** low (citation only). A helix and a cylinder as stated geometry, not a published method.
 - **Author(s):** OxCAM contributors

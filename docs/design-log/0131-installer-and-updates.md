@@ -2,7 +2,7 @@
 
 - **Status:** installer implemented (#384); updates from the app implemented and switched off until
   the project has its signing accounts; macOS app and its signing implemented (#590)
-- **Module:** packaging/windows, packaging/macos, .github/workflows/release.yml, apps/opencam-gui
+- **Module:** packaging/windows, packaging/macos, .github/workflows/release.yml, apps/oxcam-gui
 - **Patent gate:** low; ordinary use of published tools and standard signatures
 - **Author(s):** OxCAM contributors
 
@@ -133,7 +133,7 @@ GitHub has neither key, and either key alone isn't enough.
 
 1. *The hashes.* `SHA256SUMS.minisig` must be a valid Ed25519 signature of `SHA256SUMS` by the
    project's key. It is a prehashed [minisign](https://jedisct1.github.io/minisign/) signature,
-   checked with libsodium ([ReleaseSignature.cpp](../../apps/opencam-gui/ReleaseSignature.cpp)).
+   checked with libsodium ([ReleaseSignature.cpp](../../apps/oxcam-gui/ReleaseSignature.cpp)).
    Its trusted comment, which is signed too, must be `OxCAM <version>`, so an old release's signed
    files can't be passed off as a new one, and the version must be newer than the one that is
    running. The installer isn't downloaded until this has passed. Its SHA-256 must then be the one
@@ -151,7 +151,7 @@ permission, OxCAM is still open with the project in it. At the end the installer
 OxCAM as the ordinary user. A check that fails deletes the download, and OxCAM says which one it
 was.
 
-`updateIdentity()` in [AppUpdate.cpp](../../apps/opencam-gui/AppUpdate.cpp) holds the public key,
+`updateIdentity()` in [AppUpdate.cpp](../../apps/oxcam-gui/AppUpdate.cpp) holds the public key,
 the publisher's name and the usage number. **All three are empty until the maintainer has them**,
 and while one is empty OxCAM can check nothing, so it downloads nothing: Check for Updates opens the
 release's page as before. It also does so for a copy from the ZIP, on macOS and Linux, and for a

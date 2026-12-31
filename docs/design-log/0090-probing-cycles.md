@@ -3,7 +3,7 @@
 - **Status:** implemented (first pass)
 - **Module:** libs/tooling (`ToolType::Probe`), libs/toolpath (`MoveKind::Probe`, `ProbeCycle`),
   libs/strategies (`Probing.cpp`), libs/document (`Probing.cpp`), libs/sim (`Simulate.cpp`),
-  libs/post (`probe` instruction, `oxcam:fanuc` hooks), apps/opencam-gui
+  libs/post (`probe` instruction, `oxcam:fanuc` hooks), apps/oxcam-gui
 - **Patent gate:** low (citation only). The cycles are the textbook touch patterns of a
   touch-trigger probe (one face, two opposite faces, four points on a circle, two faces of a
   corner); nothing here models a vendor's cycle or macro program.

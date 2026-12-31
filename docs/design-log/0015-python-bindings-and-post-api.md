@@ -3,7 +3,7 @@
 - **Status:** implemented (phase 6); the Python post base class, `format_program` and the
   custom post example are superseded by DL-0039 (JavaScript posts, NC program version 2).
 - **Module:** bindings/python (`oxcam` package, nanobind), libs/post (NC program JSON),
-  libs/document (`lowerSetup`), apps/opencam-cli (`project post --ir`)
+  libs/document (`lowerSetup`), apps/oxcam-cli (`project post --ir`)
 - **Patent gate:** not applicable (no machining algorithm).
 - **Author(s):** OxCAM contributors
 

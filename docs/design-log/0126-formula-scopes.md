@@ -1,7 +1,7 @@
 # DL-0126: Formula scopes: project variables, setups and operations
 
 - **Status:** implemented (#311, #345)
-- **Module:** libs/document (`Formulas`), apps/opencam-gui (the fields that take a formula)
+- **Module:** libs/document (`Formulas`), apps/oxcam-gui (the fields that take a formula)
 - **Patent gate:** low (citation only); evaluation of formulas over nested scopes
 - **Author(s):** OxCAM contributors
 

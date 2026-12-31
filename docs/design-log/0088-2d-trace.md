@@ -2,7 +2,7 @@
 
 - **Status:** implemented
 - **Module:** libs/strategies (`trace`, `traceOffset`, `traceParams`), libs/cad (`edgeChains`), libs/document
-  (`traceChains`, `generateToolpath`, `chamferZones`), apps/opencam-gui (`PropertyPanel`, `MainWindow`)
+  (`traceChains`, `generateToolpath`, `chamferZones`), apps/oxcam-gui (`PropertyPanel`, `MainWindow`)
 - **Patent gate:** low (citation only). Running a tool along a line, beside it at a fixed distance, or a set depth below a
   surface is long-published practice; the open-curve offset follows a published pair-wise offset method.
 - **Author(s):** OxCAM contributors

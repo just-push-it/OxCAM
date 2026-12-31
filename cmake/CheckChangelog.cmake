@@ -3,7 +3,7 @@
 #
 # Fails unless CHANGELOG.md has a section for a version: a "## <version>" heading (or
 # "## v<version> ...") with text under it. The start hub shows that section as what is new
-# (apps/opencam-gui/StartHub.cpp), so every release must have one (README.md, Releasing).
+# (apps/oxcam-gui/StartHub.cpp), so every release must have one (README.md, Releasing).
 #
 #   cmake -DCHANGELOG=<CHANGELOG.md> -DVERSION=<x.y.z> -P CheckChangelog.cmake
 #

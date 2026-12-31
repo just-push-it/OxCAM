@@ -2,7 +2,7 @@
 
 - **Status:** implemented
 - **Module:** libs/strategies (`threadMill`, `threadMillGeometry`, `Common`), libs/cad (`findBosses`),
-  libs/document (`selectedHoles`), apps/opencam-gui (`PropertyPanel`, the selection's help)
+  libs/document (`selectedHoles`), apps/oxcam-gui (`PropertyPanel`, the selection's help)
 - **Patent gate:** low (citation only). Milling a thread by helical interpolation, inside or outside, with
   tangent arc leads, climb or conventional, in radial passes, with single point or multi-form tools, is
   long-established machine shop practice described in the handbooks below.

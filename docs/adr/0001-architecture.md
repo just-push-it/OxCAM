@@ -34,10 +34,10 @@ foundation -> geom2d, geom3d -> tooling -> toolpath -> strategies, machine -> si
 ```
 
 - Among the libraries under `libs/`, OpenCASCADE is linked only by `cad`, and its visualisation
-  toolkits also by `view` (the 3D scene, ADR-0010). The GUI (`apps/opencam-gui`) links them
+  toolkits also by `view` (the 3D scene, ADR-0010). The GUI (`apps/oxcam-gui`) links them
   directly too, for its viewer. Toolpath strategies take neutral inputs: 2D regions, depth ranges, hole
   lists and meshes.
-- Qt is linked only by `apps/opencam-gui`.
+- Qt is linked only by `apps/oxcam-gui`.
 
 **Pipeline.** Each operation runs through these stages:
 

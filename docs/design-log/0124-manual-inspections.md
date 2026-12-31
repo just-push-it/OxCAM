@@ -2,7 +2,7 @@
 
 - **Status:** proposed (#307)
 - **Module:** libs/document (`Inspection`, the `characteristic` and `inspected_part` commands,
-  the project file), apps/opencam-gui (the Inspection item and page, the part dialog, the PDF
+  the project file), apps/oxcam-gui (the Inspection item and page, the part dialog, the PDF
   writer)
 - **Patent gate:** low; an inspection plan and a measurement record are what any quality
   department keeps on paper or in a spreadsheet
@@ -201,7 +201,7 @@ No other text: no captions, hints or tooltips beyond the fields above (CLAUDE.md
 
 ### PDF
 
-`PdfReport` (apps/opencam-gui), small and shared with the setup sheets (#308): an HTML string in
+`PdfReport` (apps/oxcam-gui), small and shared with the setup sheets (#308): an HTML string in
 Qt's rich-text subset is laid out by `QTextDocument` and printed with `QPdfWriter`, A4 or Letter
 by the locale, with the page number at the foot of each page. No new dependency.
 

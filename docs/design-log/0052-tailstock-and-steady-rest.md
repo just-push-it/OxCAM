@@ -2,7 +2,7 @@
 
 - **Status:** implemented
 - **Module:** libs/cad (`revolvedAboutZ`), libs/document (`Setup::tailstock`, `Setup::steadyRest`,
-  `latheSupports`, `fixtureBodiesInWcs`), apps/opencam-gui (`PropertyPanel`, `MainWindow`)
+  `latheSupports`, `fixtureBodiesInWcs`), apps/oxcam-gui (`PropertyPanel`, `MainWindow`)
 - **Patent gate:** low (citation only). Plain geometry.
 - **Author(s):** OxCAM contributors
 

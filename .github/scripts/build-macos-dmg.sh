@@ -197,7 +197,7 @@ cp -R "$stage/share/doc" "$app/Contents/Resources/doc"
 
 icons="$work/OxCAM.iconset"
 mkdir "$icons"
-png="$source/apps/opencam-gui/icons/oxcam"
+png="$source/apps/oxcam-gui/icons/oxcam"
 cp "$png-16.png" "$icons/icon_16x16.png"
 cp "$png-32.png" "$icons/icon_16x16@2x.png"
 cp "$png-32.png" "$icons/icon_32x32.png"

@@ -3,7 +3,7 @@
 - **Status:** implemented
 - **Module:** libs/document (`StockAxes`, `Setup::stockAxes`, `stockAxesOf`, `keepStockAxes`,
   `setStockOrientation`, `setOrientation`, `keepPlacementsInPlace`, `workBox`, `workBoxPoint`, `resolveStock`,
-  `posedAroundStock`, `withPlacedWorkholding`, `workUp`), apps/opencam-gui (setup page: Stock
+  `posedAroundStock`, `withPlacedWorkholding`, `workUp`), apps/oxcam-gui (setup page: Stock
   axes, WCS axes; workholding dialog; placement panel)
 - **Patent gate:** low (citation only). Composition of rigid frames.
 - **Author(s):** OxCAM contributors

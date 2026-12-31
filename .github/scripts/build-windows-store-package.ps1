@@ -58,7 +58,7 @@ try {
     # The taskbar's and Explorer's sizes are the window's own icons, without a plate behind them.
     foreach ($size in 16, 24, 32, 48, 256) {
         foreach ($form in '', '_altform-unplated', '_altform-lightunplated') {
-            Copy-Item "$repository\apps\opencam-gui\icons\oxcam-$size.png" `
+            Copy-Item "$repository\apps\oxcam-gui\icons\oxcam-$size.png" `
                 "$assets\Square44x44Logo.targetsize-$size$form.png"
         }
     }

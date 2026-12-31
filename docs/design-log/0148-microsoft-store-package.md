@@ -1,7 +1,7 @@
 # DL-0148: The Microsoft Store package
 
 - **Status:** implemented (#588)
-- **Module:** packaging/windows/store, .github (release workflow and scripts), apps/opencam-gui (`UpdateCheck`)
+- **Module:** packaging/windows/store, .github (release workflow and scripts), apps/oxcam-gui (`UpdateCheck`)
 - **Patent gate:** low; Microsoft's packaging tools
 - **Author(s):** OxCAM contributors
 

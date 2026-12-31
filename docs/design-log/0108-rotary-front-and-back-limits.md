@@ -4,7 +4,7 @@
 - **Module:** libs/document (`LimitRef`, `LimitEnd`, `LimitSetting`, `OperationLimits`,
   `newOperationLimits`, `operationLimits`, `limitsIn`, project file `limits`), libs/strategies
   (`RotaryPocketParams::stopAtXMin/Max`, `RotaryContourParams::xMin/xMax/stopAtXMin/Max`,
-  `checkAxialStops`), libs/view (`Scene::setLimitRings`), apps/opencam-gui (`PropertyPanel`
+  `checkAxialStops`), libs/view (`Scene::setLimitRings`), apps/oxcam-gui (`PropertyPanel`
   Heights tab)
 - **Patent gate:** low. Limits of a cut along an axis, measured from the work or the workholding,
   are common CAM practice; nothing here follows a particular product's design.

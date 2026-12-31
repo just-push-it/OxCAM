@@ -2,7 +2,7 @@
 
 - **Status:** implemented
 - **Module:** libs/document (`SoftJaws.hpp`, `SoftJawSolids.cpp`, workholding templates, setups,
-  `setup.generate_soft_jaws`), libs/cad (`regionSolid`, `solidsOf`), apps/opencam-gui (Workholding
+  `setup.generate_soft_jaws`), libs/cad (`regionSolid`, `solidsOf`), apps/oxcam-gui (Workholding
   Library, the setup's workholding window, the model page)
 - **Patent gate:** low (citation only) by the author's reading of the risk table: the outline of a solid,
   2D offsets and boolean cuts, as DL-0069 for lathe jaws. Generating jaws from the part is new

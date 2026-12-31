@@ -63,7 +63,7 @@ const char* const kTips[] = {
 };
 
 // What is new in this version: its section of CHANGELOG.md, embedded at build time
-// (apps/opencam-gui/CMakeLists.txt). The release policy keeps that section up to date
+// (apps/oxcam-gui/CMakeLists.txt). The release policy keeps that section up to date
 // (README.md, Releasing).
 QString whatsNewMarkdown() {
     QFile file(QStringLiteral(":/changelog/CHANGELOG.md"));

@@ -3,7 +3,7 @@
 - **Status:** implemented
 - **Module:** libs/document (`MountPoint`, `SetupPlacement::mountPoint`, `mountBox`, `seat`,
   `withPlacedWorkholding`, `placementTurn`, `seatAngles`, `projectOnMachine`, `Document::addSetup`),
-  libs/cad (`facesAround`), apps/opencam-gui (`SetupPlacementPanel`, `MainWindow`)
+  libs/cad (`facesAround`), apps/oxcam-gui (`SetupPlacementPanel`, `MainWindow`)
 - **Patent gate:** low (citation only). The shortest rotation between two directions.
 - **Author(s):** OxCAM contributors
 

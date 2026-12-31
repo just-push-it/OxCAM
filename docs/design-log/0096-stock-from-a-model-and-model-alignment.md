@@ -2,7 +2,7 @@
 
 - **Status:** implemented
 - **Module:** libs/document (`StockKind::Model`, `resolveStock`, `stockMeshInWcs`,
-  `latheGeometry`, `ModelPlacement`), apps/opencam-gui (setup page stock, model page placement)
+  `latheGeometry`, `ModelPlacement`), apps/oxcam-gui (setup page stock, model page placement)
 - **Patent gate:** low (citation only). Rigid motions and bounding boxes.
 - **Author(s):** OxCAM contributors
 

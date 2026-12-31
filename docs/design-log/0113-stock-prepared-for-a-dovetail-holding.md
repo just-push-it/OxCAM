@@ -8,7 +8,7 @@
   `DovetailBlankSpec`, `ModelEntry::blank` in `Project.hpp`; `Document::addDovetailBlank`,
   `setDovetailBlank`; `resizedSubShapes` in `ResizedModel.hpp`; `dovetailCutterWarnings` in
   `Generate.hpp`; the commands `model.add_dovetail_blank`, `model.set_dovetail_blank`),
-  libs/cad (`slotSolid`, `subShapeExtent`, `edgeVertices`), libs/view (`Scene::setStock`), apps/opencam-gui (the workholding wizard and the editor's holdings table,
+  libs/cad (`slotSolid`, `subShapeExtent`, `edgeVertices`), libs/view (`Scene::setStock`), apps/oxcam-gui (the workholding wizard and the editor's holdings table,
   the setup page's stock section, the model page)
 - **Patent gate:** low (citation only). A trapezoid swept along a line and round-ended slots cut from it,
   and corners matched by their order along the axes; nothing here plans a toolpath.

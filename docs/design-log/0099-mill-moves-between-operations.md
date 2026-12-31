@@ -4,7 +4,7 @@
 - **Module:** libs/machine (`Link.hpp`: `operationLink`, `millMotion`, `toolPoseAt`), libs/post
   (`lower`), libs/sim (`checkMachineMotion`, `Collision::during`, `FixtureCollision::during`),
   libs/document (`OperationSimulation::millMotion`, the simulation cache, version 15),
-  apps/opencam-gui (`SimulationPanel`)
+  apps/oxcam-gui (`SimulationPanel`)
 - **Patent gate:** low (citation only). What a VMC does between two operations (M06 with its Z
   return, a Z return before the table turns, a rapid over the start and down) is how the
   machine runs the program OxCAM writes. The checks are DL-0037's sampled poses. Collisions are

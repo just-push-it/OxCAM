@@ -3,7 +3,7 @@
 - **Status:** implemented
 - **Module:** libs/tooling (`TurningHolderCode`, `TurningHolder.hpp`, `TurningInsert::cuttingEdgeAngle`,
   `turningShape`), libs/strategies (`noseCentrePath`, `turnFace`, `turnRough`, `turnFinish`),
-  libs/document (`generateToolpath`), apps/opencam-gui (`ToolLibraryDialog`, `ToolProfileView`)
+  libs/document (`generateToolpath`), apps/oxcam-gui (`ToolLibraryDialog`, `ToolProfileView`)
 - **Patent gate:** low (citation only). Published designation standards, and insert placement by
   plain geometry.
 - **Author(s):** OxCAM contributors

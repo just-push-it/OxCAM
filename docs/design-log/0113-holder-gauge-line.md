@@ -3,7 +3,7 @@
 - **Status:** implemented
 - **Module:** libs/tooling (`Holder::gaugeLine`, `gaugeHeight`, `outsideSpindle`, Fusion import),
   libs/sim (`ToolShape::fromTool`), libs/strategies (`Avoid`), libs/cad (`HolderOutlineOptions`),
-  apps/opencam-gui (holder editor, `ToolProfileView`, `HolderImportDialog`),
+  apps/oxcam-gui (holder editor, `ToolProfileView`, `HolderImportDialog`),
   `schemas/toollib.v5.schema.json`
 - **Patent gate:** low. Where a holder seats in the spindle is a dimension the user gives; cutting
   an outline at a height is elementary geometry.
