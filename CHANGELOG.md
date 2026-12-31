@@ -103,6 +103,8 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### Turning
 
+- **Fixed: a finish In control could cut into a part with a pointed end** (#636), or run on past **Past
+  back end**. It depended on the exact sizes and could happen toward or away from the chuck
 - **Fixed: a finish rapided across the bottom of a blind bore** (#633) with 0.05 mm or less left there. It
   now feeds along a flat bottom to the center, also when nothing is left on it, and down a chamfer or taper
   at the bottom that is already to size

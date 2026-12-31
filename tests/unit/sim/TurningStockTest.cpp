@@ -600,6 +600,60 @@ TEST_CASE("finishing past the back end goes straight on behind the part (#621)",
     check(turnRough(g, rough, b.context()), false, false);
 }
 
+TEST_CASE("a finish In control ends where it should on a part with a pointed end (#636)",
+          "[sim][lathe][turning][noseComp]") {
+    using namespace strategies;
+    // A taper down to a point on the center, 0.25 mm per side left on it and bar behind it. Whether
+    // the roundings hit depends on the numbers, so many of them.
+    const double nose = GENERATE(0.4, 0.8, 1.2, 1.6);
+    const bool away = GENERATE(false, true);
+    double past = 0.0, gone = 0.0;
+    for (const double degrees : {1.0, 2.0, 3.0, 5.0, 8.0, 10.0, 15.0, 20.0, 30.0, 45.0}) {
+        for (const double length : {5.0, 10.0, 20.0, 30.0}) {
+            for (const double backLimit : {0.5, 1.5, 2.0}) {
+                const double front = length * std::tan(degToRad(degrees));
+                const double sign = away ? -1.0 : 1.0;
+                const auto region = [&](std::vector<Vec2> points) {
+                    for (Vec2& q : points) {
+                        q.x() *= sign;
+                    }
+                    if (away) {
+                        std::reverse(points.begin(), points.end());
+                    }
+                    return Regions{{Polyline::fromPoints(points, true), {}}};
+                };
+                const Regions part =
+                    region({{-30, 0}, {0, 0}, {0, front}, {-30 + length - 1e-3, front}});
+                const Regions bar =
+                    region({{-31, 0}, {0, 0}, {0, front + 0.25}, {-31, front + 0.25}});
+                Bench b{plainInsert(nose)};
+                b.tool.insert.shape = "V";
+                TurnFinishParams finish;
+                finish.inControl = true;
+                finish.awayFromChuck = away;
+                finish.backLimit = backLimit;
+                finish.common.feed = 0.5;
+                const toolpath::Toolpath tip =
+                    tipPath(turnFinish({part, bar}, finish, b.context()), b.tool);
+                for (const auto& m : tip.moves) {
+                    if (m.feedClass == toolpath::FeedClass::Cut) {
+                        past = std::max(past, -30.0 - backLimit - sign * m.end.z());
+                    }
+                }
+                LatheStock stock(bar);
+                cut(stock, b.tool, tip);
+                // Clear of the front, where a short lead-in rounds the edge.
+                const Regions back = away ? rect(25, 31, 0, 40) : rect(-31, -25, 0, 40);
+                gone = std::max(
+                    gone, geom2d::totalArea(geom2d::intersect(
+                              geom2d::subtract(part, stock.profile(), {1e-4}), back, {1e-4})));
+            }
+        }
+    }
+    CHECK(past < 1e-3);
+    CHECK(gone < 2e-3);
+}
+
 TEST_CASE("a finish feeds along a blind bore's bottom to the center (#633)",
           "[sim][lathe][turning]") {
     using namespace strategies;

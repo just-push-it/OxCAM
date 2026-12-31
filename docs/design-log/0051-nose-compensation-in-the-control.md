@@ -139,6 +139,9 @@ user's, so `shortEnd` keeps it and takes the compensation off along the lead-out
   the programmed profile that is square to the nose. Where that is an edge the nose is rolling round, a
   move of a tenth of the radius sets its direction. A pass that goes past the part's back end but stops
   there with the stock runs on until the nose has finished the end, never past the *Past back end* set.
+  That is the very place where one stretch ends and the nose starts round the next point, so the search
+  takes a rounding's worth more there (#636): it could miss both, and the lead-out then kept a compensation
+  it had no room for.
 - *The lead-out* then runs from that tip straight out to where it ended before, so the program's Z moves
   by a nose radius on the `G40` move while the nose's does not.
 - *A wall too low for the nose* at a limit: the pass ends at its foot and the lead-out goes up it.

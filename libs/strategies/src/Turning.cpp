@@ -1664,8 +1664,10 @@ std::optional<ShortEnd> shortEnd(const std::vector<Vec2>& run, const Vec2& off, 
         if (to >= from) {
             const double a = left(path[k] + from * t + n);
             const double b = left(path[k] + to * t + n);
-            if (a > 0.0 && b <= 0.0) {
-                const double s = from + a / (a - b) * (to - from);
+            // The same place as the start of the next point's round, which has to be in one of the
+            // two whatever their roundings.
+            if (a > 0.0 && b <= 1e-9) {
+                const double s = from + std::min(a / (a - b), 1.0) * (to - from);
                 if (s < step && k > 0 && from == 0.0) {
                     return round(k);
                 }
