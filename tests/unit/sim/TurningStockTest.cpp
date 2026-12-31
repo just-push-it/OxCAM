@@ -2069,8 +2069,16 @@ TEST_CASE("a finish under size along Z starts at a Z front that is set (#619)",
     const Regions bar =
         geom2d::unite(rect(-40, front, 0, 20.5), rect(front - 1, 0, 0, 18.5), {1e-3});
     const auto tp = turnFinish({part, bar}, p, b.context());
+    // In both modes the nose's centre starts a nose radius in front of it: the tip right there.
+    const toolpath::Toolpath tip = tipPath(tp, b.tool);
+    const auto first = std::find_if(tip.moves.begin(), tip.moves.end(), [](const auto& m) {
+        return m.feedClass == toolpath::FeedClass::Cut;
+    });
+    REQUIRE(first != tip.moves.end());
+    REQUIRE(first != tip.moves.begin());
+    CHECK(std::prev(first)->end.z() == Catch::Approx(front).margin(1e-6));
     LatheStock stock(bar);
-    cut(stock, b.tool, tipPath(tp, b.tool));
+    cut(stock, b.tool, tip);
     const auto in = [&](double z, double r) {
         return std::any_of(stock.profile().begin(), stock.profile().end(),
                            [&](const auto& region) { return region.contains(Vec2(z, r)); });
