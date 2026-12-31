@@ -42,6 +42,14 @@ region left it through its boundary, so the sweep of the boundary covers it.
   inside corner is over it. So for a negative value the last stretch, up to the back end or a blind
   bore's axis, counts as still to cut, as it did when the whole part was made smaller for this check.
 
+- A finish with a negative Z value runs in from the part's own front (#619). The value moves the profile's
+  front back, with metal still in front of it, and the pass used to start there: In computer the nose
+  went round that front corner, up to a nose radius too deep, and In control the front could stay
+  bigger. `toFront` carries the first diameter out to the part's front, so the pass and its Feed are
+  what they are at 0. Where a chamfer or a radius begins at the front, the nose leaves its own radius
+  in the corner between that diameter and the chamfer. Away from the chuck it is the end the pass
+  starts from. A Z front the user set is where the pass starts.
+
 The swept shapes share faces: for a negative value the air in front of the part ends where the swept
 front face does. Where a taper crosses that line, the clipping can round the crossing one step of its grid
 (about 0.000001 mm) to the side and keep a hair on the face, no wider than that and up to 1 mm high. The
@@ -74,6 +82,8 @@ cut as they did. Tapers, radii and corners do not, by the maintainer's decision.
   short straight bit, eight negative Z values, outside and in a bore.
 - **`TurningStockTest` "a groove the stock to leave closes":** named by roughing, finishing and grooving.
 - **`TurningStockTest` "a groove's floor and walls are left their own values":** outside and in the face.
+- **`TurningStockTest` "a finish under size along Z starts":** the simulated surface at the front, four
+  front shapes, both sides, compensations and directions, where the Feed is, and a Z front that is set.
 - **`LatheStockTest` "follows only what the nose reaches":** both compensations with pairs of negative
   values, past the nose radius too.
 - **`LatheStockTest` "formulas of earlier turning operations"** and `--check-operation-defaults`: earlier values.

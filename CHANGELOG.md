@@ -148,6 +148,10 @@ the GitHub release takes its notes from it, so every release needs its section b
   point with **Stock to leave** 0, a finish went 0.1 to 0.4 mm into the cone. The cut now ends where the
   nose touches both sides of it, with the nose on center, and leaves a small tip at the very bottom. A
   bore with a flat bottom wide enough for the nose cuts as before
+- **Fixed: a turning finish with a negative Stock to leave (Z) cut the front edge to the wrong size** (#619).
+  The edge came out up to a nose radius too small per side, or In control sometimes too big. The pass
+  now runs in at the first diameter from the part's own front, and the **Feed** is measured from there.
+  A **Z front** set at the part's front is no longer refused for the stock there
 - **Fixed: a hole drilled across into a bore made the bore's passes step in and out** (#626). The finish of a
   20 mm bore with an 8 mm cross hole was 229 lines instead of 23, and up to 0.004 mm small in diameter at
   the hole. A roughing pass could stop at the hole and leave the bore behind it for the next pass. A

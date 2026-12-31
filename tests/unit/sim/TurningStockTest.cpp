@@ -1881,3 +1881,109 @@ TEST_CASE("in control a tiny straight bit in front of a taper is not cut into (#
         }
     }
 }
+
+TEST_CASE("a finish under size along Z starts from the part's front (#619)",
+          "[sim][lathe][turning]") {
+    using namespace strategies;
+    const bool outside = GENERATE(true, false);
+    const bool inControl = GENERATE(false, true);
+    const bool away = GENERATE(false, true);
+    const double nose = GENERATE(0.4, 0.8);
+    const double along = GENERATE(-0.3, -1.0);
+    // The front as Z and how much smaller than 20 mm (or bigger, a bore) the radius is there.
+    const auto [shape, front] =
+        GENERATE(table<std::string, std::vector<Vec2>>({{"a square edge", {{0, 0}}},
+                                                        {"a chamfer", {{0, 2}, {-2, 0}}},
+                                                        {"a step", {{0, 3}, {-5, 3}, {-5, 0}}},
+                                                        {"a taper", {{0, 4}, {-15, 0}}}}));
+    INFO(shape << (outside ? ", outside" : ", in a bore") << (inControl ? ", in control" : "")
+               << (away ? ", away" : "") << ", nose " << nose << ", Z " << along);
+    const double length = 40.0;
+    const auto at = [&](double z, double smaller) { // z from the end the pass starts at
+        return Vec2(away ? -length - z : z, 20.0 + (outside ? -smaller : smaller));
+    };
+    const double off = outside ? 0.0 : 40.0;
+    std::vector<Vec2> points{{at(-length, 0).x(), off}, {at(0, 0).x(), off}};
+    for (const Vec2& q : front) {
+        points.push_back(at(q.x(), q.y()));
+    }
+    points.push_back(at(-length, 0));
+    if (outside == away) {
+        std::reverse(points.begin(), points.end());
+    }
+    const Regions part{{Polyline::fromPoints(points, true), {}}};
+    // Roughed and faced: 0.5 mm is left on.
+    const Regions bar =
+        geom2d::intersect(geom2d::offset(part, 0.5, {1e-3}), rect(-length, 0, 0, 40), {1e-3});
+    Bench b{isoTool(outside ? "SVJBR2525M16" : "A20S-SVUBR11", nose)};
+    if (away) {
+        b.tool.insert.hand = "L";
+    }
+    TurnFinishParams p;
+    p.side = outside ? tooling::TurningSide::Outside : tooling::TurningSide::Inside;
+    p.inControl = inControl;
+    p.awayFromChuck = away;
+    p.stockToLeaveX = -0.6;
+    p.stockToLeaveZ = along;
+    LatheStock stock(bar);
+    const TurnGeometry g{part, stock.profile()};
+    const auto tp = turnFinish(g, p, b.context());
+    REQUIRE(tp.moves.size() > 4);
+
+    // The rapids stop at the Feed, 1 mm off the part.
+    for (const toolpath::Move& m : tp.moves) {
+        if (m.kind != toolpath::MoveKind::Rapid) {
+            break;
+        }
+        CHECK((away ? -length - m.end.z() : m.end.z()) >= p.common.feed - 1e-6);
+    }
+    cut(stock, b.tool, tipPath(tp, b.tool));
+    // From the front to where its first stretch is moved to, the first diameter less Stock to
+    // leave.
+    const double first = front.front().y() + 0.3;
+    for (double z = -0.01; z > along; z -= 0.01) {
+        const Vec2 q = at(z, first);
+        const auto in = [&](double by) { // `by` further out of the material
+            return std::any_of(stock.profile().begin(), stock.profile().end(), [&](const auto& r) {
+                return r.contains(Vec2(q.x(), q.y() + (outside ? by : -by)));
+            });
+        };
+        CHECK(in(-0.005));
+        // The nose leaves its radius in the corner to a slope.
+        CHECK_FALSE(in(0.1));
+        if (shape == "a square edge") {
+            CHECK_FALSE(in(0.005));
+        }
+    }
+}
+
+TEST_CASE("a finish under size along Z starts at a Z front that is set (#619)",
+          "[sim][lathe][turning]") {
+    using namespace strategies;
+    const bool inControl = GENERATE(false, true);
+    const Regions part = rect(-40, 0, 0, 20);
+    Bench b{isoTool("SVJBR2525M16", 0.4)};
+    TurnFinishParams p;
+    p.inControl = inControl;
+    p.stockToLeaveX = -0.6;
+    p.stockToLeaveZ = -1.0;
+    p.zRange.emplace();
+    // At the part's front, in front of where Stock to leave has it, and behind that.
+    const double front = GENERATE(0.0, -0.4, -1.0, -5.0);
+    CAPTURE(inControl, front);
+    p.zRange->front = front;
+    // Nothing is left in front of it.
+    const Regions bar =
+        geom2d::unite(rect(-40, front, 0, 20.5), rect(front - 1, 0, 0, 18.5), {1e-3});
+    const auto tp = turnFinish({part, bar}, p, b.context());
+    LatheStock stock(bar);
+    cut(stock, b.tool, tipPath(tp, b.tool));
+    const auto in = [&](double z, double r) {
+        return std::any_of(stock.profile().begin(), stock.profile().end(),
+                           [&](const auto& region) { return region.contains(Vec2(z, r)); });
+    };
+    for (const double z : {front - 0.05, front - 0.5, front - 2.0}) {
+        CHECK(in(z, 19.695));
+        CHECK_FALSE(in(z, 19.705));
+    }
+}
