@@ -103,6 +103,9 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### Turning
 
+- **Fixed: a finish rapided across the bottom of a blind bore** (#633) with 0.05 mm or less left there. It
+  now feeds along a flat bottom to the center, also when nothing is left on it, and down a chamfer or taper
+  at the bottom that is already to size
 - **Fixed: a boring bar rapided through the bar left behind the part** (#629). After the last pass of a
   bore's finish, or of roughing with **Profile pass**, it now feeds toward the center at the lead feed,
   clear of the drilled hole's edge, and rapids out from there

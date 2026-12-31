@@ -600,6 +600,157 @@ TEST_CASE("finishing past the back end goes straight on behind the part (#621)",
     check(turnRough(g, rough, b.context()), false, false);
 }
 
+TEST_CASE("a finish feeds along a blind bore's bottom to the center (#633)",
+          "[sim][lathe][turning]") {
+    using namespace strategies;
+    // Ø40, 30 mm deep, with 0.25 mm per side left on the wall and `left` on the bottom.
+    const double left = GENERATE(0.0, 0.02, 0.05, 0.1);
+    const double nose = GENERATE(0.4, 1.2);
+    const double corner = GENERATE(0.0, 3.0);
+    const bool away = GENERATE(false, true);
+    const bool inControl = GENERATE(false, true);
+    INFO("left " << left << ", nose " << nose << ", corner " << corner << (away ? ", away" : "")
+                 << ", in control " << inControl);
+    const auto region = [&](std::vector<Vec2> points) {
+        if (away) {
+            for (Vec2& q : points) {
+                q.x() = -q.x();
+            }
+        }
+        Polyline line = Polyline::fromPoints(points, true);
+        if (!line.isCounterClockwise()) {
+            std::reverse(points.begin(), points.end());
+            line = Polyline::fromPoints(points, true);
+        }
+        return Regions{{line, {}}};
+    };
+    // The bore from the axis out, its bottom `bottom` off the part's and its wall `wall`.
+    const auto bored = [&](double bottom, double wall) {
+        std::vector<Vec2> points{{-50, 0}, {-30 + bottom, 0}};
+        for (int k = 0; k <= 12; ++k) {
+            const double t = k * std::numbers::pi / 24.0;
+            points.emplace_back(-30 + bottom + corner * (1.0 - std::cos(t)),
+                                20 - wall - corner * (1.0 - std::sin(t)));
+            if (corner == 0.0) {
+                break;
+            }
+        }
+        points.insert(points.end(), {{0, 20 - wall}, {0, 30}, {-50, 30}});
+        return region(points);
+    };
+    const Regions part = bored(0.0, 0.0);
+    const Regions bar = bored(left, 0.25);
+    Bench b{isoTool("A20S-SDUCR11", nose)};
+    if (away) {
+        b.tool.insert.hand = "L";
+    }
+    b.tool.insert.noseRadius = nose;
+    TurnFinishParams finish;
+    finish.side = tooling::TurningSide::Inside;
+    finish.awayFromChuck = away;
+    finish.inControl = inControl;
+    const toolpath::Toolpath tp = turnFinish({part, bar}, finish, b.context());
+    CHECK(tp.warnings.empty());
+    const Vec2 end = lastCut(tp).back();
+    CHECK(end.x() == Approx(away ? 30.0 : -30.0).margin(1e-3));
+    CHECK(end.y() == Approx(inControl ? 0.0 : nose).margin(1e-3));
+    LatheStock stock(bar);
+    CHECK(cut(stock, b.tool, tipPath(tp, b.tool)).empty());
+    CHECK(geom2d::totalArea(geom2d::subtract(part, stock.profile(), {1e-4})) < 1e-2);
+    // Clear of the center, where In control the nose leaves a point.
+    const Regions band = away ? rect(20, 30, 2.0, 16.0) : rect(-30, -20, 2.0, 16.0);
+    CHECK(geom2d::totalArea(geom2d::intersect(stock.profile(), band, {1e-4})) < 1e-2);
+
+    // An inner limit still ends it.
+    finish.limits.inner = 8.0;
+    CHECK(lastCut(turnFinish({part, bar}, finish, b.context())).back().y() > 8.0 - 1e-3);
+}
+
+TEST_CASE("a finish feeds down a steep corner to size and along the bottom (#633)",
+          "[sim][lathe][turning]") {
+    using namespace strategies;
+    // Ø40, 30 mm deep, `rise` narrower at the bottom over the last 5 mm, which are to size: 0.25 mm
+    // is left on the wall above and 0.05 on the bottom. Without a rise that is a wall to size.
+    const double rise = GENERATE(0.0, 1.0);
+    const double nose = GENERATE(0.4, 0.8);
+    const bool inControl = GENERATE(false, true);
+    const bool away = GENERATE(false, true);
+    INFO("rise " << rise << ", nose " << nose << ", in control " << inControl << ", away " << away);
+    const auto region = [&](std::vector<Vec2> points) {
+        if (away) {
+            for (Vec2& q : points) {
+                q.x() = -q.x();
+            }
+            std::reverse(points.begin(), points.end());
+        }
+        Regions out{{Polyline::fromPoints(points, true), {}}};
+        REQUIRE(out[0].outer.isCounterClockwise());
+        return out;
+    };
+    const auto wall = [&](double z) {
+        return 20.0 - rise * (-25.0 - z) / 5.0;
+    };
+    const Regions part =
+        region({{-50, 30}, {-50, 0}, {-30, 0}, {-30, wall(-30)}, {-25, 20}, {0, 20}, {0, 30}});
+    const Regions bar = region({{-50, 30},
+                                {-50, 0},
+                                {-29.95, 0},
+                                {-29.95, wall(-29.95)},
+                                {-25, 20},
+                                {-25, 19.75},
+                                {0, 19.75},
+                                {0, 30}});
+    Bench b{isoTool("A20S-SDUCR11", nose)};
+    if (away) {
+        b.tool.insert.hand = "L";
+    }
+    b.tool.insert.noseRadius = nose;
+    TurnFinishParams finish;
+    finish.side = tooling::TurningSide::Inside;
+    finish.awayFromChuck = away;
+    finish.inControl = inControl;
+    const toolpath::Toolpath tp = turnFinish({part, bar}, finish, b.context());
+    const Vec2 end = lastCut(tp).back();
+    LatheStock stock(bar);
+    CHECK(cut(stock, b.tool, tipPath(tp, b.tool)).empty());
+    if (rise == 0.0) {
+        CHECK(std::abs(end.x()) < 29.0); // it ends on the wall, as at any hole to size
+        return;
+    }
+    CHECK(end.x() == Approx(away ? 30.0 : -30.0).margin(1e-3));
+    CHECK(end.y() == Approx(inControl ? 0.0 : nose).margin(1e-3));
+    CHECK(geom2d::totalArea(geom2d::subtract(part, stock.profile(), {1e-4})) < 1e-2);
+    const Regions band = away ? rect(20, 30, 2.0, 16.0) : rect(-30, -20, 2.0, 16.0);
+    CHECK(geom2d::totalArea(geom2d::intersect(stock.profile(), band, {1e-4})) < 1e-2);
+}
+
+TEST_CASE("a finish does not go on into a step below a blind bore's shoulder (#633)",
+          "[sim][lathe][turning]") {
+    using namespace strategies;
+    // The step is to size: only the wide bore has something left.
+    const double deep = GENERATE(1.0, 10.0);
+    const bool cone = GENERATE(false, true);
+    const bool inControl = GENERATE(false, true);
+    INFO((cone ? "a drill point " : "a flat step ") << deep << " deep, in control " << inControl);
+    const std::vector<Vec2> hole{
+        {-50, 0}, {-30 - deep, 0}, {cone ? -30.0 : -30.0 - deep, 10}, {-30, 10}};
+    std::vector<Vec2> points = hole;
+    points.insert(points.end(), {{-30, 20}, {0, 20}, {0, 30}, {-50, 30}});
+    const Regions part{{Polyline::fromPoints(points, true), {}}};
+    points = hole;
+    points.insert(points.end(), {{-29.95, 10}, {-29.95, 19.75}, {0, 19.75}, {0, 30}, {-50, 30}});
+    const Regions bar{{Polyline::fromPoints(points, true), {}}};
+    REQUIRE(part[0].outer.isCounterClockwise());
+    REQUIRE(bar[0].outer.isCounterClockwise());
+    Bench b{isoTool("A20S-SDUCR11", 0.4)};
+    b.tool.insert.noseRadius = 0.4;
+    TurnFinishParams finish;
+    finish.side = tooling::TurningSide::Inside;
+    finish.inControl = inControl;
+    const toolpath::Toolpath tp = turnFinish({part, bar}, finish, b.context());
+    CHECK(lastCut(tp).back().x() > -30.0 - 1e-3);
+}
+
 TEST_CASE("a bore's tool feeds in across the bar behind the part (#629)", "[sim][lathe][turning]") {
     using namespace strategies;
     // A Ø60 bush bored Ø40, 1 mm of chamfer at its back end, with bar left behind it.
@@ -1976,8 +2127,16 @@ TEST_CASE("a finish under size along Z starts at a Z front that is set (#619)",
     const Regions bar =
         geom2d::unite(rect(-40, front, 0, 20.5), rect(front - 1, 0, 0, 18.5), {1e-3});
     const auto tp = turnFinish({part, bar}, p, b.context());
+    // In both modes the nose's centre starts a nose radius in front of it: the tip right there.
+    const toolpath::Toolpath tip = tipPath(tp, b.tool);
+    const auto first = std::find_if(tip.moves.begin(), tip.moves.end(), [](const auto& m) {
+        return m.feedClass == toolpath::FeedClass::Cut;
+    });
+    REQUIRE(first != tip.moves.end());
+    REQUIRE(first != tip.moves.begin());
+    CHECK(std::prev(first)->end.z() == Catch::Approx(front).margin(1e-6));
     LatheStock stock(bar);
-    cut(stock, b.tool, tipPath(tp, b.tool));
+    cut(stock, b.tool, tip);
     const auto in = [&](double z, double r) {
         return std::any_of(stock.profile().begin(), stock.profile().end(),
                            [&](const auto& region) { return region.contains(Vec2(z, r)); });
