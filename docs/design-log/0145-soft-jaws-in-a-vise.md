@@ -48,6 +48,13 @@ setup, stock and zero made by hand (#558).
 - **One wall.** A lower outline takes the lines and arcs of the one above where it runs along it, and what is
   cut out of a jaw is one body with its steps. Two walls fitted on their own can be a thousandth of a
   millimetre apart, and with a clearance the cut then left needles and missing pieces.
+- **Full depth.** A clearance puts a round of its own radius where a shoulder runs into a rounded corner, and the
+  two rounds touch without crossing. A cut between solids can then take nothing away and report no error; a
+  fuzzy tolerance or another order does not help (#643). The volume of what is cut out follows from the
+  outlines, so it is compared with that. Where it is off, it is cut again with rounds of up to 1 mm radius, or
+  the clearance, in the lower outlines as lines within 0.001 mm, the accuracy the outlines are fitted to. Jaws that were right are
+  cut as before. Then the finished jaw is looked at from above in many places on each floor, and a floor at
+  another depth is refused.
 - **Generated again with the same settings**, the jaws keep their file only if they come out the same shape.
   Jaws that an earlier version cut otherwise are made again.
 - **Corner relief** opens inside corners sharper than the cutter's radius with a circle of that diameter
