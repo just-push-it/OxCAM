@@ -114,8 +114,9 @@ to begin with, so add one first:
 
 1. Open **Libraries > Tool Libraries**.
 2. Click **Import** and choose the sample library that comes with OxCAM, `sample-metric.ocamtools`.
-   With the Windows installer it is in `C:\Program Files\OxCAM\share\oxcam\tool-libraries`, and in the
-   macOS app in `OxCAM.app/Contents/Resources/tool-libraries`. In an archive it is in
+   With the Windows installer it is in `share\oxcam\tool-libraries` in the folder OxCAM is installed in,
+   normally `C:\Program Files\OxCAM`. In the macOS app it is in
+   `OxCAM.app/Contents/Resources/tool-libraries`. In an archive it is in
    `share/oxcam/tool-libraries`, in the folder you unpacked. With the AppImage, run
    `./OxCAM-*.AppImage --appimage-extract 'usr/share/oxcam/tool-libraries/*'`: the library is then in
    `squashfs-root/usr/share/oxcam/tool-libraries`. Or click **New Library** and add your own tools with

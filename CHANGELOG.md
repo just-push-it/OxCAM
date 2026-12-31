@@ -143,6 +143,17 @@ the GitHub release takes its notes from it, so every release needs its section b
   when the lead-out to the **Feed** diameter is shorter than the nose radius, or the last move is, as
   with an **Outer limit** just above a diameter. `G40` is now on the lead-out there, which still ends
   at the **Feed** you set. Operations after such a finish can change by a few hundredths of a millimeter
+- **Fixed: a turning finish set to In control could cut into the part where the nose does not fit** (#585),
+  such as a fillet or a groove tighter than the nose. The program now runs a round a little larger than the
+  nose there. With a 0.8 mm nose that leaves up to about 0.12 mm more than **In computer** does, which the
+  simulation does not show. In control also uses a negative **Stock to leave** now, where it cut to size
+- **Fixed: a turning finish set to In control could cut into a shoulder close to Z front** (#577), nearer
+  than the nose radius. With **Z front** set, the pass now starts in front of it, by one nose radius where
+  the part leaves room, and cuts the strip it used to leave there. Away from the chuck, the same goes for
+  **Z back**
+- **Fixed: the simulation did not show the ramp a turning finish set to In control leaves at the back end**
+  (#576), with **Past back end** under the nose radius and no **Z back**. The finish itself does not change
+  for this. Later operations now find the ramp in the remaining stock, so some of them cut differently
 - **Fixed: a turning finish set to In computer did not go under size by more than the nose radius** (#600).
   With a 0.4 mm nose and a **Stock to leave** of -1 mm it stopped at -0.4 mm, without a warning. It now
   cuts the value you set. The simulation of an In control finish shows it too

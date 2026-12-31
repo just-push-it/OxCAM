@@ -419,10 +419,11 @@ relief or the moving jaw, the jaws and the vise stay as they were cut. The setup
 until you press **Generate soft jaws** again. That replaces both models, and operations keep the
 faces and edges picked on them where they are still there; OxCAM says how many were not found.
 
-You can rename the models and the setup. If you delete the finished jaws or the setup that cuts them,
-generating makes what is missing again and uses the rest, so toolpaths in the setup that cuts the jaws
-stay. The blanks are that setup's stock: delete the setup before you remove them. Deleting the finished jaws also removes
-them from those operations' geometry: pick it again.
+You can rename the models and the setup. If you delete the finished jaws, generating makes them again and
+uses the blanks and the setup that are there, so toolpaths in the setup that cuts the jaws stay. Deleting
+the finished jaws also removes them from those operations' geometry: pick it again. Deleting the setup
+deletes its toolpaths too, and generating makes a new setup without them. The blanks are that setup's
+stock, so you can remove them only after the setup.
 If you copied the part's setup, both copies use the same jaws. Generating in one then makes a pair of
 its own, with new blanks and a new setup, and leaves the other's alone.
 
