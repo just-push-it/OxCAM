@@ -2296,6 +2296,45 @@ Regions toFront(const Regions& body, double front, TurningSide side) {
     return geom2d::unite(body, {{geom2d::Polyline::rectangle(a, b), {}}}, {1e-3});
 }
 
+/// `pass`, inside, where the stock ended it (trimmedToStock) on the flat bottom of a blind bore or
+/// in the corner up to it: on along `path`, the whole of it, to the center. What little is left
+/// there is not to be taken for nothing. Not down to a deeper step, or down a drill point.
+std::vector<Vec2> toBottomCenter(std::vector<Vec2> pass, const std::vector<Vec2>& path, double rn) {
+    if (pass.empty() || path.empty() || path.back().y() > 1e-6) {
+        return pass;
+    }
+    const double bottom = path.back().x();
+    std::size_t k = path.size() - 1;
+    while (k > 0 && std::abs(path[k - 1].x() - bottom) < 1e-4) {
+        --k;
+    }
+    const double flat = path[k].y();
+    if (flat < 0.5 * rn) {
+        return pass; // the round at the point of a drill's cone
+    }
+    // A corner's round or chamfer is as high as it is wide, and turns only toward the bottom. A
+    // wall is higher, and a step turns back down.
+    const Vec2 end = pass.back();
+    if (end.x() - bottom > std::max(end.y() - flat, 0.0) + 0.5 * rn) {
+        return pass;
+    }
+    Vec2 from = end;
+    Vec2 before = Vec2::Zero();
+    for (std::size_t n = pass.size() - 1; n < path.size(); ++n) { // the end is on the way to that
+        const Vec2 step = path[n] - from;
+        if (step.norm() < 1e-4) {
+            continue;
+        }
+        const Vec2 along = step.normalized();
+        if (before.x() * along.y() - before.y() * along.x() < -0.02) {
+            return pass;
+        }
+        before = along;
+        from = path[n];
+    }
+    return path;
+}
+
 } // namespace
 
 toolpath::Toolpath turnFinish(const TurnGeometry& g, const TurnFinishParams& p,
@@ -2366,9 +2405,12 @@ toolpath::Toolpath turnFinish(const TurnGeometry& g, const TurnFinishParams& p,
         if (fromHere) {
             path = fromFront(std::move(path), rangeFront + offset);
         }
-        return toHere ? path
-                      : trimmedToStock(std::move(path), g, body,
-                                       underSize(p.stockToLeaveX, p.stockToLeaveZ), rn);
+        if (toHere) {
+            return path;
+        }
+        std::vector<Vec2> pass =
+            trimmedToStock(path, g, body, underSize(p.stockToLeaveX, p.stockToLeaveZ), rn);
+        return od || p.limits.inner ? pass : toBottomCenter(std::move(pass), path, rn);
     };
     std::vector<Vec2> profile = std::move(centre);
     centre = passOf(profile);

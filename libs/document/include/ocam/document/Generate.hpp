@@ -367,7 +367,9 @@ HeightsArea heightsArea(const Document& doc, const Setup& setup, const Operation
 // 102: a bore's finish, and roughing's profile pass, feed in across the bar behind the part
 // before the rapid out (#629, DL-0020)
 // 103: a turning finish under size along Z runs in from the part's own front (#619, DL-0149)
-inline constexpr int kToolpathRevision = 103;
+// 104: an inside finish feeds along a blind bore's flat bottom to the center however little is left
+// there (#633, DL-0020)
+inline constexpr int kToolpathRevision = 104;
 
 /// The containment (strategies::kBoundaryToolKey) of an operation that machined outside its
 /// machining boundary, which is no longer offered (#373): none chosen yet. Generation refuses it.

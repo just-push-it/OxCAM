@@ -121,6 +121,11 @@ Stock setting (DL-0133): the setup's with the earlier holes, or what the earlier
 - *Trimming to the stock.* `trimmedToStock` keeps the last segment that comes within the nose of
   stock to cut, and now cuts that segment where it leaves that reach (bisection along it), so a
   pass does not run down a hole drilled past the bore it finishes.
+- *A blind bore's bottom (#633).* That trim takes 0.05 mm or less for nothing to cut, so a finish stopped
+  at the bottom's corner, and the rapid in to the axis went through what was left. Where a bore ends in a
+  flat bottom and the trimmed pass got to it, or into the round or chamfer up to it, the finish now goes on
+  to the axis (`toBottomCenter`), with nothing left there too. A pass that ends higher up, above a deeper
+  step or a drill point, ends where it did, and so does one with an inner limit or a Z back.
 - *What roughing cannot reach.* The region a nose can sweep is the open side of the profile
   pass's nose-centre path (with the trailing and leading edge limits), grown by the nose radius
   (`noseReach`). Roughing's material less that region is what it leaves. Each piece that holds a
@@ -175,6 +180,9 @@ always carry the field, so only those files are filled in.
   first's, and the way back meets no stock. Two more have a disc of stock in front of the part, which
   the tool goes round, and a bore whose front was not faced, where it goes straight back. `LatheStockTest` "nose compensation in the control" has the
   posted and the simulated passes.
+- **`TurningStockTest` "a finish feeds along a blind bore's bottom":** 0, 0.02, 0.05 and 0.1 mm left, two
+  noses, a sharp and a round corner, both directions and compensations, and an inner limit. Another has a
+  step and a drill point below a shoulder.
 - **Insert outlines (`tests/unit/tooling`):** the nose touches the tip box, the outline is
   counter-clockwise, ID tools are mirrored, and the groove width is right.
 - **Axial profile (`tests/unit/cad`):** the shaft's half profile has the right area and bounds.
