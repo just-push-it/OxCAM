@@ -1667,7 +1667,7 @@ std::optional<ShortEnd> shortEnd(const std::vector<Vec2>& run, const Vec2& off, 
             // The same place as the start of the next point's round, which has to be in one of the
             // two whatever their roundings.
             if (a > 0.0 && b <= 1e-9) {
-                const double s = from + std::min(a / (a - b), 1.0) * (to - from);
+                const double s = from + (b > 0.0 ? 1.0 : a / (a - b)) * (to - from);
                 if (s < step && k > 0 && from == 0.0) {
                     return round(k);
                 }
