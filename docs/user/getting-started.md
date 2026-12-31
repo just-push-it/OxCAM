@@ -113,11 +113,13 @@ Operations use the project's own tools, and a new project has none. OxCAM lists 
 to begin with, so add one first:
 
 1. Open **Libraries > Tool Libraries**.
-2. Click **Import** and choose the sample library that comes with OxCAM,
-   `share/oxcam/tool-libraries/sample-metric.ocamtools` in the folder you unpacked. With the
-   AppImage, run `./OxCAM-*.AppImage --appimage-extract 'usr/share/oxcam/tool-libraries/*'`:
-   the library is then in `squashfs-root/usr/share/oxcam/tool-libraries`. Or click
-   **New Library** and add your own tools with **New Tool**.
+2. Click **Import** and choose the sample library that comes with OxCAM, `sample-metric.ocamtools`.
+   With the Windows installer it is in `C:\Program Files\OxCAM\share\oxcam\tool-libraries`, and in the
+   macOS app in `OxCAM.app/Contents/Resources/tool-libraries`. In an archive it is in
+   `share/oxcam/tool-libraries`, in the folder you unpacked. With the AppImage, run
+   `./OxCAM-*.AppImage --appimage-extract 'usr/share/oxcam/tool-libraries/*'`: the library is then in
+   `squashfs-root/usr/share/oxcam/tool-libraries`. Or click **New Library** and add your own tools with
+   **New Tool**.
 3. Check the tool's cutting preset. A preset holds the speeds, feeds and depths of cut for one
    material or job, and operations take their speeds and feeds only from a preset. The sample
    library's values are generic starting points: replace them with your tool vendor's data.

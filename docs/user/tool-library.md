@@ -10,8 +10,8 @@ folders under it. Click the project or a library to edit it on the right. The li
 of the window sums up that whole library, or the project's tools: "12 tools, 3 holders, no
 problems." for example, or lists its problems in red. A filter does not change it.
 
-On Windows, with OxCAM installed by its installer, a double-click on a `.ocamtools` file adds the
-library to your list and opens the window on it.
+With OxCAM installed on Windows, or as the app on macOS, a double-click on a `.ocamtools` file adds
+the library to your list and opens the window on it.
 
 [Libraries](libraries.md) says what the tool libraries have in common with the other libraries.
 
@@ -28,7 +28,8 @@ as before.
 
 OxCAM does not list a library of its own. The install has a sample metric library,
 `share/oxcam/tool-libraries/sample-metric.ocamtools`, with generic starting values, and one for lathes,
-`sample-lathe-metric.ocamtools`, next to it. Add them with **Import** if you want a starting
+`sample-lathe-metric.ocamtools`, next to it. In the macOS app they are in
+`OxCAM.app/Contents/Resources/tool-libraries`. Add them with **Import** if you want a starting
 point.
 
 Selecting a tool under **Tools** in the project tree shows its number, name, type, main sizes and

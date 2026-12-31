@@ -62,25 +62,24 @@ the GitHub release takes its notes from it, so every release needs its section b
   through a part with a bore, and inside roughing took passes down the outside of the part. Projects
   with Past back end at 0 cut as before
 - **2D contours with G41/G42 turn the compensation off on the way out, and have the vertical lead
-  arcs** (#538): Wear, Inverse wear and In control, with a Lead line length.
-    - G40 is now on the straight lead-out line, in saved projects too. It used to go with the
-      retract, and the control takes a G40 there in its own way: a Haas shifts the tool sideways with
-      the next X or Y move, a Fanuc can do it during the retract. A MASSO post you customized
-      yourself has to take `compensation_off` before the lead-out line
-    - New contours come down and go up on the same vertical arcs as In computer, half the tool's
-      diameter by default. Saved contours keep none: their Vertical lead-in and lead-out radius
-      show 0
-    - With In control, G40 stays on the retract where taking the offset off along the lead-out line
-      would cut an island or another wall, with a warning. The MASSO post refuses such a contour:
-      it used to put G40 on that line all the same
-    - With In control, Lead radius shows the radius that is used: 0.55 × the tool's diameter by
-      default. It always was at least that, whatever the field said. Any radius larger than the
-      tool's is now used as set, and one that is not is refused. Saved projects open with the
-      radius they were cut with, except where it is a formula: that stays as written
-    - With Lead radius 0, Wear and Inverse wear keep the Lead line length you set, saved projects
-      too, once their toolpaths are regenerated. It was left out
-    - Rest machining after an In control contour can change a little: the simulated tool now moves
-      back by its radius along the lead-out line, as on the machine, so the stock left there differs
+  arcs** (#538): Wear, Inverse wear and In control, with a Lead line length. G40 is now on the straight
+  lead-out line, in saved projects too. It used to go with the retract, and the control takes a G40 there
+  in its own way: a Haas shifts the tool sideways with the next X or Y move, a Fanuc can do it during the
+  retract. A MASSO post you customized yourself has to take `compensation_off` before the lead-out line
+- **New 2D contours with G41/G42 come down and go up on the same vertical arcs as In computer** (#538),
+  half the tool's diameter by default. Saved contours keep none: their Vertical lead-in and lead-out
+  radius show 0
+- **With In control, a 2D contour's G40 stays on the retract** (#538) where taking the offset off along
+  the lead-out line would cut an island or another wall, with a warning. The MASSO post refuses such a
+  contour: it used to put G40 on that line all the same
+- **With In control, a 2D contour's Lead radius shows the radius that is used** (#538): 0.55 × the tool's
+  diameter by default. It always was at least that, whatever the field said. Any radius larger than the
+  tool's is now used as set, and one that is not is refused. Saved projects open with the radius they
+  were cut with, except where it is a formula: that stays as written
+- **With Lead radius 0, 2D contours in Wear and Inverse wear keep the Lead line length you set** (#538),
+  saved projects too, once their toolpaths are regenerated. It was left out
+- **Rest machining after an In control 2D contour can change a little** (#538): the simulated tool now
+  moves back by its radius along the lead-out line, as on the machine, so the stock left there differs
 - **A 2D contour warns when it makes a lead smaller** (#538) than you set, because it would gouge the
   part. It used to do so silently. The toolpath does not change
 - **Vertical leads along X or Y are one G2 or G3** (#547), where a wall a hair off square had them written
@@ -106,10 +105,10 @@ the GitHub release takes its notes from it, so every release needs its section b
 - **Fixed: a finish In control could cut into a part with a pointed end** (#636), or run on past **Past
   back end**. It depended on the exact sizes and could happen toward or away from the chuck
 - **Fixed: a finish rapided across the bottom of a blind bore** (#633) with 0.05 mm or less left there. It
-  now feeds along a flat bottom to the center, also when nothing is left on it, and down a chamfer or taper
+  now feeds along a flat bottom to the centre, also when nothing is left on it, and down a chamfer or taper
   at the bottom that is already to size
 - **Fixed: a boring bar rapided through the bar left behind the part** (#629). After the last pass of a
-  bore's finish, or of roughing with **Profile pass**, it now feeds toward the center at the lead feed,
+  bore's finish, or of roughing with **Profile pass**, it now feeds toward the centre at the lead feed,
   clear of the drilled hole's edge, and rapids out from there
 - **Fixed: a turning finish dived into the bar behind the part with Past back end above 0** (#621). It
   followed the part's back face down as steeply as the insert allows. It now goes straight on at the back
@@ -149,9 +148,9 @@ the GitHub release takes its notes from it, so every release needs its section b
   cuts the value you set. The simulation of an In control finish shows it too
 - **Turning Finish has a Spring pass** (#607). It runs the whole finish a second time at the same points,
   feed and speed, for what deflection left. It is off by default, and finishes without it cut as before
-- **Fixed: a turning finish or rough down to a drill point cut too deep at the center** (#611). On a 118°
+- **Fixed: a turning finish or rough down to a drill point cut too deep at the centre** (#611). On a 118°
   point with **Stock to leave** 0, a finish went 0.1 to 0.4 mm into the cone. The cut now ends where the
-  nose touches both sides of it, with the nose on center, and leaves a small tip at the very bottom. A
+  nose touches both sides of it, with the nose on centre, and leaves a small tip at the very bottom. A
   bore with a flat bottom wide enough for the nose cuts as before
 - **Fixed: a turning finish with a negative Stock to leave (Z) cut the front edge to the wrong size** (#619).
   The edge came out up to a nose radius too small per side, or In control sometimes too big. The pass
@@ -295,8 +294,8 @@ the GitHub release takes its notes from it, so every release needs its section b
   stock sits flat against both jaws. Where the two picked faces were not opposite each other, the jaw
   slid sideways as it closed and the stock was held at an angle to it. Saved projects
   with such a vise are straightened when opened, and the operations of its setups need regenerating,
-  because the vise now stands elsewhere around the stock. Its range of openings stays. A direction you typed in the
-  Workholding Library stays. Vises with opposite jaw faces are as they were
+  because the vise now sits in a different place around the stock. Its range of openings stays. A
+  direction you typed in the Workholding Library stays. Vises with opposite jaw faces are as they were
 - **The Workholding Library lists jaw sets under the chuck they fit** (#556), not among the vises and
   chucks. A set that fits two chucks is under both, and sets that fit none are at the end
 

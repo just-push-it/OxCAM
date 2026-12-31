@@ -65,9 +65,9 @@ newer version of OxCAM saved it.
 
 ## Projects from other versions
 
-`project.json` carries a format version. This version of OxCAM writes format version 4.
+`project.json` carries a format version. This version of OxCAM writes format version 15.
 
-An older project (format version 1, 2 or 3) is brought up to date as it is opened. The file on
+An older project (format version 1 to 14) is brought up to date as it is opened. The file on
 disk changes only when you save. Once saved, the project is in the current format, and an older
 OxCAM that does not know that format refuses it.
 
@@ -119,7 +119,9 @@ When a file cannot be read, **Import failed** gives the reason. See
 [A STEP file does not import](troubleshooting.md#a-step-file-does-not-import).
 
 Right-click a model in the project tree for **Add Setup for This Model**, **Rename** and
-**Remove**. **Remove** asks first: setups and operations that use the model lose it too.
+**Remove**. **Remove** asks first: setups and operations that use the model lose it too. OxCAM refuses
+to remove a model while the stock of a setup is sized from it or is that model. Change the setup's
+stock, or delete the setup, and then remove the model.
 
 ### The model's page
 
