@@ -238,8 +238,8 @@ refuses otherwise and says which. With **Z front** set, the pass starts one nose
 simulation shows.
 
 Over the whole profile the pass stops where the stock it starts from ends, such as at a hole drilled
-before it. With **Z back** set it runs to there. In a blind bore with a flat bottom, a finish always feeds
-along the whole bottom to the center.
+before it. With **Z back** set it runs to there. In a blind bore with a flat bottom, a finish that
+reaches the bottom or its corner, a chamfer or taper included, feeds along the whole bottom to the center.
 
 With a negative **Stock to leave (Z)**, the pass still starts from the part's front and runs in at the first
 diameter. With **Z front** set, it starts there.

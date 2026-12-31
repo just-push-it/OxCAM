@@ -666,6 +666,64 @@ TEST_CASE("a finish feeds along a blind bore's bottom to the center (#633)",
     CHECK(lastCut(turnFinish({part, bar}, finish, b.context())).back().y() > 8.0 - 1e-3);
 }
 
+TEST_CASE("a finish feeds down a steep corner to size and along the bottom (#633)",
+          "[sim][lathe][turning]") {
+    using namespace strategies;
+    // Ø40, 30 mm deep, `rise` narrower at the bottom over the last 5 mm, which are to size: 0.25 mm
+    // is left on the wall above and 0.05 on the bottom. Without a rise that is a wall to size.
+    const double rise = GENERATE(0.0, 1.0);
+    const double nose = GENERATE(0.4, 0.8);
+    const bool inControl = GENERATE(false, true);
+    const bool away = GENERATE(false, true);
+    INFO("rise " << rise << ", nose " << nose << ", in control " << inControl << ", away " << away);
+    const auto region = [&](std::vector<Vec2> points) {
+        if (away) {
+            for (Vec2& q : points) {
+                q.x() = -q.x();
+            }
+            std::reverse(points.begin(), points.end());
+        }
+        Regions out{{Polyline::fromPoints(points, true), {}}};
+        REQUIRE(out[0].outer.isCounterClockwise());
+        return out;
+    };
+    const auto wall = [&](double z) {
+        return 20.0 - rise * (-25.0 - z) / 5.0;
+    };
+    const Regions part =
+        region({{-50, 30}, {-50, 0}, {-30, 0}, {-30, wall(-30)}, {-25, 20}, {0, 20}, {0, 30}});
+    const Regions bar = region({{-50, 30},
+                                {-50, 0},
+                                {-29.95, 0},
+                                {-29.95, wall(-29.95)},
+                                {-25, 20},
+                                {-25, 19.75},
+                                {0, 19.75},
+                                {0, 30}});
+    Bench b{isoTool("A20S-SDUCR11", nose)};
+    if (away) {
+        b.tool.insert.hand = "L";
+    }
+    b.tool.insert.noseRadius = nose;
+    TurnFinishParams finish;
+    finish.side = tooling::TurningSide::Inside;
+    finish.awayFromChuck = away;
+    finish.inControl = inControl;
+    const toolpath::Toolpath tp = turnFinish({part, bar}, finish, b.context());
+    const Vec2 end = lastCut(tp).back();
+    LatheStock stock(bar);
+    CHECK(cut(stock, b.tool, tipPath(tp, b.tool)).empty());
+    if (rise == 0.0) {
+        CHECK(std::abs(end.x()) < 29.0); // it ends on the wall, as at any hole to size
+        return;
+    }
+    CHECK(end.x() == Approx(away ? 30.0 : -30.0).margin(1e-3));
+    CHECK(end.y() == Approx(inControl ? 0.0 : nose).margin(1e-3));
+    CHECK(geom2d::totalArea(geom2d::subtract(part, stock.profile(), {1e-4})) < 1e-2);
+    const Regions band = away ? rect(20, 30, 2.0, 16.0) : rect(-30, -20, 2.0, 16.0);
+    CHECK(geom2d::totalArea(geom2d::intersect(stock.profile(), band, {1e-4})) < 1e-2);
+}
+
 TEST_CASE("a finish does not go on into a step below a blind bore's shoulder (#633)",
           "[sim][lathe][turning]") {
     using namespace strategies;

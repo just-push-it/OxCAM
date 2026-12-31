@@ -2312,12 +2312,11 @@ std::vector<Vec2> toBottomCenter(std::vector<Vec2> pass, const std::vector<Vec2>
     if (flat < 0.5 * rn) {
         return pass; // the round at the point of a drill's cone
     }
-    // A corner's round or chamfer is as high as it is wide, and turns only toward the bottom. A
-    // wall is higher, and a step turns back down.
+    // A wall runs along Z, and a step turns back down: a corner, of any angle or size, only turns
+    // toward the bottom.
     const Vec2 end = pass.back();
-    if (end.x() - bottom > std::max(end.y() - flat, 0.0) + 0.5 * rn) {
-        return pass;
-    }
+    const bool round = end.x() - bottom <= std::max(end.y() - flat, 0.0) + 0.5 * rn;
+    double wall = 0.0;
     Vec2 from = end;
     Vec2 before = Vec2::Zero();
     for (std::size_t n = pass.size() - 1; n < path.size(); ++n) { // the end is on the way to that
@@ -2327,6 +2326,10 @@ std::vector<Vec2> toBottomCenter(std::vector<Vec2> pass, const std::vector<Vec2>
         }
         const Vec2 along = step.normalized();
         if (before.x() * along.y() - before.y() * along.x() < -0.02) {
+            return pass;
+        }
+        wall += along.y() > -0.02 ? step.norm() : 0.0;
+        if (!round && wall > 0.5 * rn) {
             return pass;
         }
         before = along;

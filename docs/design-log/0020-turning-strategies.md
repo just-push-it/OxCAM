@@ -124,8 +124,10 @@ Stock setting (DL-0133): the setup's with the earlier holes, or what the earlier
 - *A blind bore's bottom (#633).* That trim takes 0.05 mm or less for nothing to cut, so a finish stopped
   at the bottom's corner, and the rapid in to the axis went through what was left. Where a bore ends in a
   flat bottom and the trimmed pass got to it, or into the round or chamfer up to it, the finish now goes on
-  to the axis (`toBottomCenter`), with nothing left there too. A pass that ends higher up, above a deeper
-  step or a drill point, ends where it did, and so does one with an inner limit or a Z back.
+  to the axis (`toBottomCenter`), with nothing left there too. That includes a steep chamfer or a taper
+  already to size, which the trim ends partway: the rest is followed when it leans toward the axis by more
+  than about 1.1° per side. A pass that ends on a straight wall, above a deeper step or a drill point, ends
+  where it did, and so does one with an inner limit or a Z back.
 - *What roughing cannot reach.* The region a nose can sweep is the open side of the profile
   pass's nose-centre path (with the trailing and leading edge limits), grown by the nose radius
   (`noseReach`). Roughing's material less that region is what it leaves. Each piece that holds a
@@ -182,7 +184,7 @@ always carry the field, so only those files are filled in.
   posted and the simulated passes.
 - **`TurningStockTest` "a finish feeds along a blind bore's bottom":** 0, 0.02, 0.05 and 0.1 mm left, two
   noses, a sharp and a round corner, both directions and compensations, and an inner limit. Another has a
-  step and a drill point below a shoulder.
+  step and a drill point below a shoulder, and a third a steep corner and a straight wall, both to size.
 - **Insert outlines (`tests/unit/tooling`):** the nose touches the tip box, the outline is
   counter-clockwise, ID tools are mirrored, and the groove width is right.
 - **Axial profile (`tests/unit/cad`):** the shaft's half profile has the right area and bounds.
