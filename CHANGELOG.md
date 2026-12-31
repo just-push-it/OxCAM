@@ -102,6 +102,9 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### Turning
 
+- **Fixed: roughing a blind bore could rapid through the cone at its bottom** (#642). After the last pass
+  (**Profile pass**) the bar went out to the **Clearance** at full depth. Where it ends closer to the
+  centre than that, it now backs straight out along Z first
 - **Fixed: a finish In control could cut into a part with a pointed end** (#636), or run on past **Past
   back end**. It depended on the exact sizes and could happen toward or away from the chuck
 - **Fixed: a finish rapided across the bottom of a blind bore** (#633) with 0.05 mm or less left there. It

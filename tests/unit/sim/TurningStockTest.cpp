@@ -881,6 +881,43 @@ TEST_CASE("a bore's tool feeds in across the bar behind the part (#629)", "[sim]
     check([&](const TurnGeometry& g) { return turnRough(g, rough, b.context()); });
 }
 
+TEST_CASE("roughing leaves a narrow bore bottom along Z (#642)", "[sim][lathe][turning]") {
+    using namespace strategies;
+    // Ø32, 30 mm deep, over a Ø16 drill point or a Ø12 step, in stock drilled Ø16 to `drilled`.
+    const bool step = GENERATE(false, true);
+    const double drilled = GENERATE(-32.5, -31.5);
+    INFO((step ? "step" : "drill point") << ", drilled to Z" << drilled);
+    const auto bored = [](std::vector<Vec2> points) {
+        points.insert(points.begin(), Vec2(-60, 0));
+        points.insert(points.end(), {{0, 25}, {-60, 25}});
+        Regions out{{Polyline::fromPoints(points, true), {}}};
+        REQUIRE(out[0].outer.isCounterClockwise());
+        return out;
+    };
+    const Regions part =
+        step ? bored({{-34, 0}, {-34, 6}, {-30, 6}, {-30, 16}, {0, 16}})
+             : bored({{-30 - 8 / std::tan(degToRad(70.0)), 0}, {-30, 8}, {-30, 16}, {0, 16}});
+    const Regions bar = bored({{drilled, 0}, {drilled + 8 / std::tan(degToRad(59.0)), 8}, {0, 8}});
+    Bench b{isoTool("A16R-SCLCR06", 0.4)};
+    b.tool.insert.noseRadius = 0.4;
+    TurnRoughParams p;
+    p.side = tooling::TurningSide::Inside;
+    p.depthOfCut = 1.0;
+    const toolpath::Toolpath tp = turnRough({part, bar}, p, b.context());
+    LatheStock stock(bar);
+    cut(stock, b.tool, tp); // the insert's back meets the other side of the hole at the center
+    CHECK(geom2d::totalArea(geom2d::subtract(part, stock.profile(), {1e-4})) < 1e-2);
+    const auto out = std::find_if(tp.moves.rbegin(), tp.moves.rend(), [](const toolpath::Move& m) {
+        return m.kind != toolpath::MoveKind::Rapid;
+    });
+    REQUIRE(out != tp.moves.rend());
+    REQUIRE(out != tp.moves.rbegin());
+    const toolpath::Move& first = *std::prev(out);
+    CHECK(out->end.x() < 7.0); // closer to the axis than the Clearance
+    CHECK(first.end.x() == Approx(out->end.x()));
+    CHECK(first.end.z() > 0.0);
+}
+
 TEST_CASE("roughing's last pass runs its full length at any diameter (#622)",
           "[sim][lathe][turning]") {
     using namespace strategies;

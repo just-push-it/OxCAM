@@ -118,6 +118,11 @@ Stock setting (DL-0133): the setup's with the earlier holes, or what the earlier
   radius further, because the control still holds the nose that far off its end. A hole drilled no
   further than the pass sends the tool to the axis through the bar, and the simulation reports what
   that meets.
+- *Out of a bore after roughing (#642).* The clearance radius is measured at the narrowest bore the tool
+  passes, not at the depth where the profile pass ends, which in a drill point or a smaller step is
+  narrower still. Roughing used to rapid out to the clearance radius there. Where its last pass ends
+  closer to the axis than that, it now goes out along Z at the radius it has, and to the clearance
+  radius in front. With an inner or outer limit it left that way already (`followRun`).
 - *Trimming to the stock.* `trimmedToStock` keeps the last segment that comes within the nose of
   stock to cut, and now cuts that segment where it leaves that reach (bisection along it), so a
   pass does not run down a hole drilled past the bore it finishes.
