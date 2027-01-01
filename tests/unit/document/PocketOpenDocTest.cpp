@@ -298,6 +298,7 @@ TEST_CASE("fine step down leaves only small steps over a radius or chamfer at th
     f.edit([&](Operation& op) {
         op.parameters["multiple_step_downs"] = steps;
         op.parameters["fine_step_down"] = 0.5;
+        op.parameters["helix_radius"] = 2.0; // the chamfered one's floor is narrow
         op.parameters["stock_to_leave_xy"] = leave;
         op.parameters["stock_to_leave_z"] = leave;
         op.presetOverrides = testing::stepDown(4.0);
@@ -314,9 +315,9 @@ TEST_CASE("fine step down leaves only small steps over a radius or chamfer at th
                                 : b.floor == kChamfer.floor
                                     ? away
                                     : foot - std::sqrt(foot * foot - away * away);
-            CAPTURE(in);
+            CAPTURE(in); // a step, and the simulation's own 0.1 mm on a slope
             CHECK(cut.topAt(b.x0 + in, y) <
-                  b.floor + leave + part + 0.55 + (corner > 0.0 ? 1.5 : 0.0));
+                  b.floor + leave + part + 0.65 + (corner > 0.0 ? 1.5 : 0.0));
         }
     }
 }
