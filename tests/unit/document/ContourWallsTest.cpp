@@ -114,6 +114,11 @@ struct Part {
         const Setup& s = *doc.project().findSetup(setupId);
         return (s.wcs.toParent().inverse() * Vec3(x, y, 0.0)).head<2>();
     }
+
+    double zInWcs(double z) const {
+        const Setup& s = *doc.project().findSetup(setupId);
+        return (s.wcs.toParent().inverse() * Vec3(0.0, 0.0, z)).z();
+    }
 };
 
 /// The cut moves' path, with points along its arcs.
@@ -135,6 +140,17 @@ std::vector<Vec2> cutPoints(const toolpath::Toolpath& tp) {
         at = m.end;
     }
     return out;
+}
+
+/// The lowest the cut moves go.
+double lowestCut(const toolpath::Toolpath& tp) {
+    double z = std::numeric_limits<double>::infinity();
+    for (const auto& m : tp.moves) {
+        if (m.feedClass == toolpath::FeedClass::Cut) {
+            z = std::min(z, m.end.z());
+        }
+    }
+    return z;
 }
 
 double nearest(const std::vector<Vec2>& path, const Vec2& q) {
@@ -203,6 +219,7 @@ TEST_CASE("a picked floor open on two sides has only its walls cut",
     const auto tp = part.generate(part.contour(part.floorsAt(kFloor)));
     CHECK(wallCut(part, tp, Vec2(kStepX, kWidth), Vec2(kStepX, kStepY + 2.0 * kR)));
     CHECK(wallCut(part, tp, Vec2(kStepX, kStepY), Vec2(kLength, kStepY)));
+    CHECK(std::abs(lowestCut(tp) - part.zInWcs(kFloor)) < 1e-6);
     // Nothing along the open edges.
     const std::vector<Vec2> path = cutPoints(tp);
     CHECK(nearest(path, part.inWcs(0.0, 0.0)) > 2.0 * kR);
@@ -224,8 +241,51 @@ TEST_CASE("a picked floor with bosses on it has the bosses cut",
     const auto tp = part.generate(part.contour(part.floorsAt(kFloor)));
     CHECK(bossCut(part, tp, kBossA, kBossRadius));
     CHECK(bossCut(part, tp, kBossB, kBossRadius));
+    CHECK(std::abs(lowestCut(tp) - part.zInWcs(kFloor)) < 1e-6);
     CHECK(nearest(cutPoints(tp), part.inWcs(0.0, 0.0)) > 2.0 * kR);
     CHECK(part.gouge() < 0.5);
+}
+
+TEST_CASE("a start moved for its leads stays off the tabs", "[document][generate][contour][tabs]") {
+    // The outer pass's start is where a tab is, and its leads do not fit in the middle of the gap.
+    Part part("contour_island.step");
+    const auto tp = part.generate(
+        part.contour(part.roundWalls(kIslandRadius), Json{{"passes", 3},
+                                                          {"pass_spacing", 3.0},
+                                                          {"tabs", true},
+                                                          {"tab_count", 2},
+                                                          {"tab_width", 3.0},
+                                                          {"tab_height", 2.0},
+                                                          {"lead_radius", 1.0},
+                                                          {"vertical_lead_in", 0.0},
+                                                          {"vertical_lead_out", 0.0}}));
+    // Each pass goes over each tab for the tab's width and the tool's.
+    const double over = lowestCut(tp) + 2.0;
+    std::vector<double> lengths;
+    bool on = false;
+    Vec3 at = tp.start;
+    for (const auto& m : tp.moves) {
+        const bool along = m.feedClass == toolpath::FeedClass::Cut &&
+                           m.kind != toolpath::MoveKind::Rapid && std::abs(at.z() - over) < 1e-6 &&
+                           std::abs(m.end.z() - over) < 1e-6;
+        if (along) {
+            if (!on) {
+                lengths.push_back(0.0);
+            }
+            Vec3 from = at;
+            for (const Vec3& q :
+                 m.isArc() ? toolpath::sampleArc(at, m, 0.001) : std::vector<Vec3>{m.end}) {
+                lengths.back() += (q - from).norm();
+                from = q;
+            }
+        }
+        on = along;
+        at = m.end;
+    }
+    REQUIRE(lengths.size() == 6);
+    for (const double length : lengths) {
+        CHECK(length > 3.0 + 2.0 * kR - 0.1);
+    }
 }
 
 TEST_CASE("faces no wall rises from are cut around the outside",

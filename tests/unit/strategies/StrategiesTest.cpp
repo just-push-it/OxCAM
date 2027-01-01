@@ -989,6 +989,24 @@ void checkTabsUncut(const toolpath::Toolpath& tp, const std::vector<TabRun>& run
 
 } // namespace
 
+TEST_CASE("contour tabs: wide ones do not leave out a wall cut in open runs",
+          "[strategies][contour][tabs]") {
+    // Another wall 6 mm off the right side: the tool does not fit there, so the outline is cut in
+    // an open run, which has no tabs. These would cover the whole outline.
+    Harness h(tooling::makeFlatEndMill(1, 10, 25, 70));
+    const geom2d::Regions part{rect(0, 0, 50, 30)};
+    ContourParams p;
+    p.walls = {part.front().outer, geom2d::Polyline({{{56, -20}, 0.0}, {{56, 50}, 0.0}}, false)};
+    const auto without = contour(part, 0.0, -10.0, p, h.context());
+    p.tabs.enabled = true;
+    p.tabs.count = 3;
+    p.tabs.width = 150.0;
+    p.tabs.height = 3.0;
+    const auto with = contour(part, 0.0, -10.0, p, h.context());
+    REQUIRE_FALSE(cutPassesAt(without, -10.0).empty());
+    CHECK(with.moves == without.moves);
+}
+
 TEST_CASE("contour tabs: the tool goes over them on the lowest levels",
           "[strategies][contour][tabs]") {
     Harness h(tooling::makeFlatEndMill(1, 10, 25, 70));

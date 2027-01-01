@@ -1216,6 +1216,9 @@ toolpath::Toolpath contour(const geom2d::Regions& shape, double topZ, double bot
             std::max(0.0, p.leadRadius.value_or(kContourLeadShare * d)) +
             (leadRadius > 1e-6 || compensated ? 0.0 : std::max(verticalIn, verticalOut)) + tol;
         for (std::size_t i = finalStart; i < loops.size(); ++i) {
+            if (loops[i].stretches) {
+                continue; // cut in open runs, which have no tabs
+            }
             const LoopMeasure m = measure(loops[i].path);
             for (const double s : tabCentres(loops[i].path, p.tabs, halfSpan, seamMargin)) {
                 loops[i].tabPoints.push_back(
@@ -1229,7 +1232,7 @@ toolpath::Toolpath contour(const geom2d::Regions& shape, double topZ, double bot
                     Loop* nearest = nullptr;
                     double best = std::numeric_limits<double>::infinity();
                     for (std::size_t i = 0; i < finalStart; ++i) {
-                        if (loops[i].pass != pass) {
+                        if (loops[i].pass != pass || loops[i].stretches) {
                             continue;
                         }
                         const double dist =
@@ -1281,7 +1284,7 @@ toolpath::Toolpath contour(const geom2d::Regions& shape, double topZ, double bot
                     loop.path, pointAt(loop.path, m, std::fmod(restart + m.length, m.length)));
                 // Where the leads do not fit as set there, another place clear of the tabs.
                 const LoopMeasure g = measure(inGap);
-                loop.path = startWhereLeadsFit(loop, std::move(inGap), [&](double s) {
+                loop.path = startWhereLeadsFit(loop, inGap, [&](double s) {
                     return std::all_of(
                         loop.tabPoints.begin(), loop.tabPoints.end(), [&](const Vec2& q) {
                             const double apart = std::abs(s - arcLengthAt(inGap, g, q));
