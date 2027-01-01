@@ -4,7 +4,7 @@ What changed in each release. The start hub shows the section of the version tha
 the GitHub release takes its notes from it, so every release needs its section before it is tagged
 (README.md, Releasing). Collect changes under "Unreleased" as they land.
 
-## Unreleased
+## 0.6.0
 
 ### Toolpath Changes
 
@@ -102,24 +102,6 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### Turning
 
-- **Fixed: roughing a blind bore could rapid through the cone at its bottom** (#642). After the last pass
-  (**Profile pass**) the bar went out to the **Clearance** at full depth. Where it ends closer to the
-  centre than that, it now backs straight out along Z first
-- **Fixed: a finish In control could cut into a part with a pointed end** (#636), or run on past **Past
-  back end**. It depended on the exact sizes and could happen toward or away from the chuck
-- **Fixed: a finish rapided across the bottom of a blind bore** (#633) with 0.05 mm or less left there. It
-  now feeds along a flat bottom to the centre, also when nothing is left on it, and down a chamfer or taper
-  at the bottom that is already to size
-- **Fixed: a boring bar rapided through the bar left behind the part** (#629). After the last pass of a
-  bore's finish, or of roughing with **Profile pass**, it now feeds toward the centre at the lead feed,
-  clear of the drilled hole's edge, and rapids out from there
-- **Fixed: a turning finish dived into the bar behind the part with Past back end above 0** (#621). It
-  followed the part's back face down as steeply as the insert allows. It now goes straight on at the back
-  end's diameter, and so does roughing's profile pass, outside, in bores and with a **Z back** behind the
-  part. Behind a chamfer or a round it first goes on down until the nose is clear of the rear edge
-- **Fixed: roughing's last pass on a lathe often stopped right after it started** (#622), depending on the
-  diameter. The profile pass then took a full depth of cut along the whole length, or, with **Profile pass**
-  off, the layer stayed on the part. It now runs its full length, outside, in bores and across Z
 - **Turning operations have a Heights tab** (#449). Set the diameter the tool rapids to
   (**Clearance**) and where it starts feeding (**Feed**), measured from the stock, the part, the stock
   earlier operations left, or as a value. **Outer limit** and **Inner limit** set the largest and
@@ -131,45 +113,34 @@ the GitHub release takes its notes from it, so every release needs its section b
   **Grooving starts from the whole stock again**, so on a part that is already turned it feeds in from
   the bar's diameter. Set **Stock** to **Remaining stock** to start each plunge just off the turned
   diameter, as 0.5 did
-- **Fixed: roughing with passes across Z could rapid through the part** (#449). After its last pass the
-  tool went straight to the start of the profile pass, through any shoulder between them. It now goes
-  back in front of the part first
+- **Turning Finish has a Spring pass** (#607). It runs the whole finish a second time at the same points,
+  feed and speed, for what deflection left. It is off by default, and finishes without it cut as before
 - **A warning where the tool rapids through stock that is left** (#449). Roughing, finishing, inside
   grooves and threads say so when a bar still sticks out in front of the part where they come in, or a
   bore is narrower than the **Clearance**. The moves are the same as before
-- **Fixed: a turning finish set to In control could cut too deep in a corner or on a smooth surface**
-  (#606). A corner with a wall lower than the nose is tall stayed sharp at a few exact wall heights, and
-  the nose went up to 0.13 mm too deep there with a 0.8 mm nose. With a negative **Stock to leave**, a
-  surface with steps of about 2 microns in the model was cut up to 0.4 mm too deep. The nose now stays
-  within about 0.01 mm in both cases. Other finishes keep their program
-- **Fixed: a turning finish set to In control could cut into the part at its end** (#586). It happened
-  when the lead-out to the **Feed** diameter is shorter than the nose radius, or the last move is, as
-  with an **Outer limit** just above a diameter. `G40` is now on the lead-out there, which still ends
-  at the **Feed** you set. Operations after such a finish can change by a few hundredths of a millimeter
-- **Fixed: a turning finish set to In control could cut into the part where the nose does not fit** (#585),
-  such as a fillet or a groove tighter than the nose. The program now runs a round a little larger than the
-  nose there. With a 0.8 mm nose that leaves up to about 0.12 mm more than **In computer** does, which the
-  simulation does not show. In control also uses a negative **Stock to leave** now, where it cut to size
-- **Fixed: a turning finish set to In control could cut into a shoulder close to Z front** (#577), nearer
-  than the nose radius. With **Z front** set, the pass now starts in front of it, by one nose radius where
-  the part leaves room, and cuts the strip it used to leave there. Away from the chuck, the same goes for
-  **Z back**
-- **Fixed: the simulation did not show the ramp a turning finish set to In control leaves at the back end**
-  (#576), with **Past back end** under the nose radius and no **Z back**. The finish itself does not change
-  for this. Later operations now find the ramp in the remaining stock, so some of them cut differently
-- **Fixed: a turning finish set to In computer did not go under size by more than the nose radius** (#600).
-  With a 0.4 mm nose and a **Stock to leave** of -1 mm it stopped at -0.4 mm, without a warning. It now
-  cuts the value you set. The simulation of an In control finish shows it too
-- **Turning Finish has a Spring pass** (#607). It runs the whole finish a second time at the same points,
-  feed and speed, for what deflection left. It is off by default, and finishes without it cut as before
+- **Fixed: roughing a blind bore could rapid through the cone at its bottom** (#642). After the last pass
+  (**Profile pass**) the bar went out to the **Clearance** at full depth. Where it ends closer to the
+  centre than that, it now backs straight out along Z first
+- **Fixed: a boring bar rapided through the bar left behind the part** (#629). After the last pass of a
+  bore's finish, or of roughing with **Profile pass**, it now feeds toward the centre at the lead feed,
+  clear of the drilled hole's edge, and rapids out from there
+- **Fixed: a finish rapided across the bottom of a blind bore** (#633) with 0.05 mm or less left there. It
+  now feeds along a flat bottom to the centre, also when nothing is left on it, and down a chamfer or taper
+  at the bottom that is already to size
+- **Fixed: roughing with passes across Z could rapid through the part** (#449). After its last pass the
+  tool went straight to the start of the profile pass, through any shoulder between them. It now goes
+  back in front of the part first
+- **Fixed: roughing's last pass on a lathe often stopped right after it started** (#622), depending on the
+  diameter. The profile pass then took a full depth of cut along the whole length, or, with **Profile pass**
+  off, the layer stayed on the part. It now runs its full length, outside, in bores and across Z
+- **Fixed: a turning finish dived into the bar behind the part with Past back end above 0** (#621). It
+  followed the part's back face down as steeply as the insert allows. It now goes straight on at the back
+  end's diameter, and so does roughing's profile pass, outside, in bores and with a **Z back** behind the
+  part. Behind a chamfer or a round it first goes on down until the nose is clear of the rear edge
 - **Fixed: a turning finish or rough down to a drill point cut too deep at the centre** (#611). On a 118°
   point with **Stock to leave** 0, a finish went 0.1 to 0.4 mm into the cone. The cut now ends where the
   nose touches both sides of it, with the nose on centre, and leaves a small tip at the very bottom. A
   bore with a flat bottom wide enough for the nose cuts as before
-- **Fixed: a turning finish with a negative Stock to leave (Z) cut the front edge to the wrong size** (#619).
-  The edge came out up to a nose radius too small per side, or In control sometimes too big. The pass
-  now runs in at the first diameter from the part's own front, and the **Feed** is measured from there.
-  A **Z front** set at the part's front is no longer refused for the stock there
 - **Fixed: a hole drilled across into a bore made the bore's passes step in and out** (#626). The finish of a
   20 mm bore with an 8 mm cross hole was 229 lines instead of 23, and up to 0.004 mm small in diameter at
   the hole. A roughing pass could stop at the hole and leave the bore behind it for the next pass. A
@@ -177,11 +148,36 @@ the GitHub release takes its notes from it, so every release needs its section b
 - **Fixed: face grooving cut the point off a ring in the groove's floor** (#623). Each plunge now stops
   at the highest point under the insert, so the ring keeps its full height. More stock stays beside it,
   where the square insert doesn't reach
+- **Fixed: a turning finish set to In computer did not go under size by more than the nose radius** (#600).
+  With a 0.4 mm nose and a **Stock to leave** of -1 mm it stopped at -0.4 mm, without a warning. It now
+  cuts the value you set. The simulation of an In control finish shows it too
+- **Fixed: a turning finish with a negative Stock to leave (Z) cut the front edge to the wrong size** (#619).
+  The edge came out up to a nose radius too small per side, or In control sometimes too big. The pass
+  now runs in at the first diameter from the part's own front, and the **Feed** is measured from there.
+  A **Z front** set at the part's front is no longer refused for the stock there
+- **Fixed: a turning finish set to In control could cut into the part where the nose does not fit**
+  (#585, #606), such as a fillet or a groove tighter than the nose. The program now runs a round a little
+  larger than the nose there. With a 0.8 mm nose that leaves up to about 0.12 mm more than **In
+  computer** does, which the simulation does not show. In control also uses a negative **Stock to leave**
+  now, where it cut to size
+- **Fixed: a turning finish set to In control could cut into a shoulder close to Z front** (#577), nearer
+  than the nose radius. With **Z front** set, the pass now starts in front of it, by one nose radius where
+  the part leaves room, and cuts the strip it used to leave there. Away from the chuck, the same goes for
+  **Z back**
+- **Fixed: a turning finish set to In control could cut into the part at its end** (#586). It happened
+  when the lead-out to the **Feed** diameter is shorter than the nose radius, or the last move is, as
+  with an **Outer limit** just above a diameter. `G40` is now on the lead-out there, which still ends
+  at the **Feed** you set. Operations after such a finish can change by a few hundredths of a millimeter
 - **Fixed: a turning finish set to In control cut into a taper or chamfer behind a tiny straight bit** (#625).
   With 0.005 to 0.02 mm of straight diameter at the front edge, the nose was pushed into the taper behind
   it: 0.02 mm per side at 20° with a 0.4 mm nose, more with steeper ones and bigger noses. The pass now
   starts with the nose against the edge and the taper at once. Tapers and chamfers that start at the
   edge cut as before
+- **Fixed: a finish In control could cut into a part with a pointed end** (#636), or run on past **Past
+  back end**. It depended on the exact sizes and could happen toward or away from the chuck
+- **Fixed: the simulation did not show the ramp a turning finish set to In control leaves at the back end**
+  (#576), with **Past back end** under the nose radius and no **Z back**. The finish itself does not change
+  for this. Later operations now find the ramp in the remaining stock, so some of them cut differently
 
 ### Stock
 
@@ -232,11 +228,12 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### 2D contour
 
-- **Compensation has two more choices: Wear and Inverse wear** (#529). Both post the same tool
-  centre path as In computer with G41/G42 on it, so D on the control holds only the tool's wear and
-  you can bring a wall to size at the machine. Inverse wear swaps G41 and G42, for shops that enter
-  wear with the opposite sign. Like In control, they need a Lead line length. In computer is still the default and existing projects keep their setting. Posting warns
-  when one tool number is used with two choices that need different offsets at the control
+- **Compensation has two more choices: Wear and Inverse wear** (#529). Both post the same tool centre
+  path as In computer with G41/G42 on it, so D on the control holds only the tool's wear and you can
+  bring a wall to size at the machine. Inverse wear swaps G41 and G42, for shops that enter wear with the
+  opposite sign. Like In control, they need a Lead line length. In computer is still the default and
+  existing projects keep their setting. Posting warns when one tool number is used with two choices that
+  need different offsets at the control
 
 ### Operations
 
@@ -267,45 +264,37 @@ the GitHub release takes its notes from it, so every release needs its section b
   and the setup sheet shows both next to the grip depth. Projects and workholdings saved by this
   version do not open in earlier ones
 - **Soft jaws for a vise, cut to your part** (#558). In the Workholding Library, tick **Soft jaws** on a
-  vise whose jaws are the uncut blanks: models of their own, or solids in the vise's bodies. A setup
-  that uses it has **Generate soft jaws**, which cuts the
-  part's shape into both jaws at that setup's grip depth. You get the finished jaws, the blanks, and a
-  setup before this one to machine them in, with no operations. The part's setup shows the finished
-  jaws, and collision checks include them. **Gap** is the space between the jaws while they are cut;
-  **Clearance** and **Corner relief** are 0 until you set them. If the part or a setting changes, the
-  jaws stay as they were cut and OxCAM warns that they are out of date until you generate them again.
-  Walls are upright, and stock left on the part where the jaws grip is not checked. Scripts use
-  `setup.generate_soft_jaws`, and `soft_jaws` with `setup.workholding`. Projects and workholdings saved
-  by this version do not open in earlier ones
-- **Soft jaws can set the part along the vise, and the moving jaw can be flat** (#578). Pick **Stops** on
-  the part, normally one end: the fixed jaw's wall is exactly the part's size there, and the clearance
-  stays everywhere else. **Moving jaw** at **Flat** has one straight wall across. Without them the
-  jaws are cut as before. A vise in the library can hold the **Gap**, **Clearance** and **Corner relief**
-  its new soft jaws start with. Where the fixed jaw is cleared behind an overhang and so has no wall at a stop, OxCAM
-  asks whether to keep it solid there. Scripts use `stops`, `keep_solid` and `moving_jaw` with
-  `setup.workholding`
-- **The soft jaws' reliefs are listed in the workholding window** (#578), and each corner can have its own
-  size, be cut into one of its walls only so that a stop beside it stays whole, or be removed. Clicking a
-  row lights the spot up on the part, and clicking the spot selects its row; a double click turns the view to it. The list also shows where the
-  jaws are cleared behind an overhang, and **Keep solid** there no longer needs a stop. Scripts use `reliefs`
-  and `keep_solid` with `setup.workholding`
-- **You can add your own reliefs to the soft jaws** (#578). **Corner** and a click on an upright edge of the
-  part relieves the jaws there: a point of the jaw is cut off straight, an inside corner gets a round relief.
-  **Wall** and a click on a face cuts that wall deeper, all of it or **From** one distance **To** another.
-  Scripts use `reliefs` and `walls` with `setup.workholding`
-- **Fixed: a soft jaw could come out too shallow for a part with a shoulder and rounded corners** (#643), with a
-  **Clearance** above 0. The pocket stopped at the shoulder's floor, and nothing said so.
-  Generate soft jaws you cut for such a part again. OxCAM now also checks the depth of every floor after
-  generating, and refuses a jaw that is wrong
-- **The setup's workholding window opens at the size and place you left it** (#593), and **Stock** and
-  **Part** next to **Fit** hide them in its view, so the jaws' pockets can be seen
-- **Soft jaws are easy to see without the part** (#616). In the workholding window, with **Part** unticked,
-  the finished jaws are lighter than the vise and the background, with dark outlines, and the floor of the
-  pocket is darker than the jaw tops. With the part shown nothing changes. **Workholding** next to
-  **Stock** and **Part** shows or hides the vise and its jaws
-- **An error while generating soft jaws can be closed right away** (#593). The progress window could stay
-  open on top of the message, and had to be cancelled before OK worked. The same goes for importing machine
-  and workholding parts, and for exporting setup sheets
+  vise whose jaws are the uncut blanks: models of their own, or solids in the vise's bodies. A setup that
+  uses it has **Generate soft jaws**, which cuts the part's shape into both jaws at that setup's grip
+  depth. You get the finished jaws, the blanks, and a setup before this one to machine them in, with no
+  operations. The part's setup shows the finished jaws, and collision checks include them. OxCAM checks
+  the depth of every floor after generating and refuses a jaw that is wrong. If the part or a setting
+  changes, the jaws stay as they were cut and OxCAM warns that they are out of date until you generate
+  them again. Walls are upright, and stock left on the part where the jaws grip is not checked. Projects
+  and workholdings saved by this version do not open in earlier ones
+- **Settings for soft jaws** (#558, #578). **Gap** is the space between the jaws while they are cut.
+  **Clearance** and **Corner relief** are 0 until you set them, and a vise in the library can hold the
+  values its new soft jaws start with. Pick **Stops** on the part, normally one end, to set it along the
+  vise: the fixed jaw's wall is exactly the part's size there, and the clearance stays everywhere else.
+  **Moving jaw** at **Flat** has one straight wall across
+- **The soft jaws' reliefs are listed in the workholding window** (#578). Each corner can have its own
+  size, be cut into one of its walls only so that a stop beside it stays whole, or be removed. The list
+  also shows where the jaws are cleared behind an overhang, and **Keep solid** leaves the jaw whole
+  there. Clicking a row lights the spot up on the part, clicking the spot selects its row, and a double
+  click turns the view to it
+- **You can add your own reliefs to the soft jaws** (#578). **Corner** and a click on an upright edge of
+  the part relieves the jaws there: a point of the jaw is cut off straight, an inside corner gets a round
+  relief. **Wall** and a click on a face cuts that wall deeper, all of it or **From** one distance **To**
+  another
+- **For scripts**: soft jaws are generated with `setup.generate_soft_jaws`. `setup.workholding` takes
+  `soft_jaws`, `stops`, `moving_jaw`, `keep_solid`, `reliefs` and `walls` (#558, #578)
+- **The setup's workholding window opens at the size and place you left it** (#593), and **Workholding**,
+  **Stock** and **Part** next to **Fit** show or hide them in its view (#593, #616). With **Part**
+  hidden, the finished soft jaws are drawn lighter than the vise, with dark outlines and darker pocket
+  floors
+- **Fixed: an error while importing machine or workholding parts, or while exporting setup sheets, could
+  not be closed right away** (#593). The progress window could stay open on top of the message, and had
+  to be cancelled before OK worked
 - **The Workholding Library and its wizard show lengths in your default units** (#571), the ones in
   Preferences: their fields, tables and texts were always in mm. A value can be typed with either unit,
   now in the tables too. The sizes themselves and the library's files don't change

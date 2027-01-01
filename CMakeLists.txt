@@ -4,7 +4,7 @@
 cmake_minimum_required(VERSION 3.25)
 
 project(OxCAM
-    VERSION 0.5.3
+    VERSION 0.6.0
     DESCRIPTION "Clean-room open-source CAM"
     HOMEPAGE_URL "https://github.com/just-push-it/OxCAM"
     LANGUAGES CXX)
