@@ -2153,7 +2153,6 @@ toolpath::Toolpath turnRough(const TurnGeometry& g, const TurnRoughParams& p, co
     }
     // Profile pass along the allowance: removes the steps the level passes leave (at most one
     // depth of cut thick) so the finish pass meets a uniform allowance.
-    double way = rClear; // out of the cut after the last pass
     if (p.profilePass) {
         std::vector<Vec2> centre = noseCentrePath(
             onBehind(body, p.side, pb.min.x(), zBack, rn, shape), rn, shape.trailingAngle,
@@ -2219,13 +2218,14 @@ toolpath::Toolpath turnRough(const TurnGeometry& g, const TurnRoughParams& p, co
                 // The way out's own radius when it is there but for the outline's rounding.
                 const double to = *in < rClear + 0.01 ? std::min(rClear, *in) : *in;
                 b.feed(at(e.x(), to), FeedClass::LeadOut, ctx.feeds.lead);
-                way = std::min(rClear, to);
             } else {
                 b.feed(at(e.x() + p.retract, std::max(e.y() + dir * p.retract, od ? e.y() : 0.0)),
                        FeedClass::LeadOut, ctx.feeds.lead);
             }
         }
     }
+    // A bore can be narrower than the Clearance where the last pass ends (#642).
+    const double way = od ? rClear : std::min(rClear, b.position().x());
     b.rapid(at(b.position().z(), way));
     b.rapid(at(zClear, way));
     b.rapid(at(zClear, rClear));
