@@ -140,7 +140,8 @@ enum class TabShape {
 
 /// Holding tabs: bridges left uncut along each closed outline, so the part stays attached to the
 /// stock (DL-0080). The tool lifts over them on the levels below their top; every move over a tab
-/// is at the cut feed. The values are the operation's (contour2d's ParamDefs hold the defaults).
+/// is at the cut feed, but the one straight down beside a square tab at the plunge feed. The values
+/// are the operation's (contour2d's ParamDefs hold the defaults).
 struct ContourTabs {
     bool enabled = false;
     int count = 0;        ///< Tabs per closed outline, when `spacing` is 0.
@@ -190,8 +191,23 @@ struct ContourParams {
     /// Warn of leads made smaller where the size set would gouge the part. Chamfers do not.
     bool warnSmallerLeads = true;
     /// Check vertical lead arcs all along, and In control's lead lines with the whole tool, which
-    /// shortens or refuses them where they would cut the part (DL-0142). Chamfers do not.
+    /// shortens or refuses them where they would cut the part (DL-0142), and without `start` begin
+    /// each closed loop where its full leads fit (DL-0151). Chamfers do not.
     bool checkWholeLeads = true;
+    /// Straight walls are cut exactly straight (geom2d::fitArcsKeepingLines, DL-0151). Chamfers
+    /// keep the lines fitted within the tolerance.
+    bool keepLines = true;
+    /// The whole part (DL-0151): the lowest height the tip of the tool of contourPartCutter goes to
+    /// at a position without cutting the part. The leads keep above it. Empty: they are checked
+    /// against the outline alone.
+    std::function<double(const Vec2&)> partTip = {};
+    /// The height of the edges followed. Where the Bottom is under them on purpose, in a floor, the
+    /// leads may cut that floor as the cut does.
+    double geometryZ = -std::numeric_limits<double>::infinity();
+    /// The walls of a picked floor that is open on some side (DL-0151), this contour's own among
+    /// them: each pass is cut in the stretches where it keeps its distance from all of them, and
+    /// off the rest of the part (`partTip`).
+    std::vector<geom2d::Polyline> walls = {};
 };
 
 /// Profiles the boundary of `shape` (outside: around it; inside: within it, including islands).
@@ -200,7 +216,8 @@ toolpath::Toolpath contour(const geom2d::Regions& shape, double topZ, double bot
                            const ContourParams& params, const Context& ctx);
 
 /// What `contour` cuts along `shape`, to show it: each loop of the final pass (the tool centre at
-/// `toolRadius` from the wall, with the stock to leave) as it runs, from where it starts.
+/// `toolRadius` from the wall, with the stock to leave) as it runs, from where it starts when its
+/// leads fit there.
 std::vector<geom2d::Polyline> contourPreview(const geom2d::Regions& shape,
                                              const ContourParams& params, double toolRadius,
                                              double chordTolerance);
@@ -378,9 +395,10 @@ toolpath::Toolpath trace(const std::vector<TraceChain>& chains, const TraceParam
 /// positive to the left of its direction, 0 on it), in the chain's direction: one path on it,
 /// several or none when the offset splits or the tool does not fit. Open chains are offset
 /// segment by segment, joined round at outside corners, and trimmed where they come nearer the
-/// chain than `distance`.
+/// chain than `distance`. With `keepLines` straight edges give exactly straight paths
+/// (geom2d::fitArcsKeepingLines), as 2D contours run.
 std::vector<geom2d::Polyline> traceOffset(const geom2d::Polyline& chain, double distance,
-                                          double tolerance);
+                                          double tolerance, bool keepLines = false);
 
 // -- Tapping, thread milling, boring ----------------------------------------------------------
 

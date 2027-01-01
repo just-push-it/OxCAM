@@ -127,6 +127,23 @@ inline constexpr double kRecessDiameter = 30, kRecessFloor = 5, kBossDiameter = 
 inline constexpr double kTall[2] = {35, 30}, kLow[2] = {85, 30}, kLowTop = 12;
 } // namespace recess_boss
 
+/// Blocks for the walls a 2D contour cuts (DL-0151), all kLength x kWidth x kTop.
+/// contour_island.step: a pocket with a round island, kGap between the island and the pocket's long
+/// walls. contour_step.step: a step open at the front, the left and the right, in the shape of an
+/// L. contour_bosses.step: two round bosses on a floor open all round. contour_rooms.step: a pocket
+/// of two rooms joined by a passage kNarrow wide, its floor three faces.
+namespace contour_walls {
+inline constexpr double kLength = 120, kWidth = 80, kTop = 25;
+inline constexpr double kFloor = 15;
+inline constexpr double kPocketX0 = 10, kPocketY0 = 10, kPocketX1 = 110, kPocketY1 = 70;
+inline constexpr double kCornerRadius = 8;
+inline constexpr double kIsland[2] = {60, 40}, kIslandRadius = 14, kGap = 16;
+inline constexpr double kStepX = 25, kStepY = 20; // the step's walls
+inline constexpr double kBossA[2] = {35, 40}, kBossB[2] = {85, 40}, kBossRadius = 15;
+inline constexpr double kRoomX1 = 52, kRoomX2 = 68; // the rooms' walls at the passage
+inline constexpr double kNarrow = 9;
+} // namespace contour_walls
+
 /// stepped_pockets.step: a block with pockets of several depths for one 2D pocket (#510), every
 /// floor at its own height (kTop less its depth): a pocket with an island standing to the top; a
 /// pocket whose floor steps down from wall to wall, the deep part's floor filleted all round; a

@@ -251,8 +251,13 @@ void ramp(toolpath::PathBuilder& b, const Sampled& path, double from, double to,
 
 } // namespace
 
-std::vector<Polyline> traceOffset(const Polyline& chain, double distance, double tolerance) {
+std::vector<Polyline> traceOffset(const Polyline& chain, double distance, double tolerance,
+                                  bool keepLines) {
     const double tol = std::max(tolerance, 1e-6);
+    const auto fitted = [&](const std::vector<Vec2>& pts, bool closed) {
+        return keepLines ? geom2d::fitArcsKeepingLines(pts, closed, 2.0 * tol)
+                         : geom2d::fitArcs(pts, closed, 2.0 * tol);
+    };
     if (chain.segmentCount() == 0) {
         return {};
     }
@@ -270,7 +275,7 @@ std::vector<Polyline> traceOffset(const Polyline& chain, double distance, double
         std::vector<Polyline> out;
         for (const geom2d::Region& r :
              geom2d::offset({{loop, {}}}, ccw ? -distance : distance, clip)) {
-            Polyline path = geom2d::fitArcs(r.outer.discretize(tol), true, 2.0 * tol);
+            Polyline path = fitted(r.outer.discretize(tol), true);
             if (!ccw) {
                 path.reverse();
             }
@@ -320,7 +325,7 @@ std::vector<Polyline> traceOffset(const Polyline& chain, double distance, double
     std::vector<Polyline> out;
     for (const auto& run : runs) {
         if (lengthOf(run) > std::max(10.0 * tol, 0.01)) {
-            out.push_back(geom2d::fitArcs(run, false, 2.0 * tol));
+            out.push_back(fitted(run, false));
         }
     }
     return out;

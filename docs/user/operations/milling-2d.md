@@ -89,13 +89,17 @@ downs** on, helix entry at 2°, 0.2 mm radial stock to leave for a 2D contour to
 ## 2D contour
 
 Cuts along the outline of the selected faces or edges: profiles, walls and cut-outs. A picked
-floor gives its outline. A picked wall gives the edge along its foot, at the wall's bottom, as
+floor gives the walls that rise from it, bosses included; where the floor is open at the side of the
+part, nothing is cut. Floor faces that touch count as one floor. A face with no wall rising from it
+(the bottom of the part, the top of a boss) is cut around the outside. A picked wall gives the edge along its foot, at the wall's bottom, as
 if you had picked that edge: pocket walls are cut from inside, outside walls from outside, and
 walls that meet make one contour. A face that is neither flat nor a wall (a draft or a fillet)
 is refused; pick the floor, the walls or the edges along the foot instead. Each
-closed outline is cut on its side away from the part; the gear button on its row reverses it.
+closed outline is cut on its side away from the part; the gear button on its row reverses it. A floor
+with its side reversed there is cut along its whole outline, on that side.
 Open contours (picked in **Open** mode) run on their left or right, with an extension past each
-end. **Start point** on the Geometry tab sets where the lead-in goes in. Top defaults to the top
+end. **Start point** on the Geometry tab sets where the lead-in goes in. On **Automatic** a closed
+outline starts where its leads fit at the size set, clear of the rest of the part. Top defaults to the top
 of the part, Bottom to the selected faces or edges.
 
 | Parameter | Default | What it does |
@@ -107,12 +111,12 @@ of the part, Bottom to the selected faces or edges.
 | **Pass spacing** | 0.5 | Shown with more than one pass. |
 | **Spring pass** | Off | Repeats the final pass at full depth, for what deflection left. |
 | **Lead radius** | 0.5 × D | Arcs on to and off the wall. 0: straight on. With **In control**: 0.55 × D, and always more than the tool's radius. |
-| **Lead line length** | 0 | Straight approach before the lead arc. |
+| **Lead line length** | 0 | Straight approach before the lead arc. With **In control**: 0.55 × D. |
 | **Vertical lead-in radius** | 0.5 × D | Arc in the vertical plane down on to the cut, or on to the lead line. |
 | **Vertical lead-out radius** | 0.5 × D | Arc that lifts the tool off the end of the cut, or of the lead line. |
 | **Direction** | Climb | Climb or conventional. |
 | **Compensation** | In computer | Who keeps the tool its radius off the wall, and whether you can adjust for wear at the machine: **In computer**, **Wear**, **Inverse wear** or **In control (G41/G42)**. See [below](#cutter-compensation). |
-| **Holding tabs** | Off | Bridges left uncut along each closed outline, so the part stays attached to the stock. The tool goes over them at the cut feed. The tab rows below show with it on. |
+| **Holding tabs** | Off | Bridges left uncut along each closed outline, so the part stays attached to the stock. The tool goes over them at the cut feed, and straight down beside a square one at the plunge feed. The tab rows below show with it on. |
 | **Tab placement** | By count | **By count** puts the same number of tabs on every outline. **By spacing** shares each outline's length out evenly. |
 | **Tabs per outline** | 4 | With placement by count. Spread evenly, moved off corners and short segments where they can be. |
 | **Tab spacing** | 100 | With placement by spacing: about one tab per this length of outline, and at least one on each. |
@@ -129,7 +133,9 @@ Finishing a wall after the pocket above: one pass, 0 stock to leave, ap the full
 part** with a -0.5 mm offset to cut through, and four 5 mm × 1.5 mm tabs; break them off and
 deburr by hand.
 
-A lead arc that would gouge the part is halved until it fits, or left out if none does. A warning says
+A lead that would gouge the part, the outline followed or anything else beside it, is halved until it
+fits, or left out if none does. That happens where you picked the start point, on an open contour, and
+where the leads fit nowhere along the outline. A warning says
 so in both cases.
 
 Tabs go on closed outlines only: an open contour gets none, with a warning. Tabs as high as
@@ -155,8 +161,8 @@ inside and outside each get the side that keeps the tool off the wall.
 
 **Wear**, **Inverse wear** and **In control** need a **Lead line length**. The tool comes down the
 vertical lead-in arc, and G41 or G42 comes on along the straight line after it, before the lead arc. G40
-is on the straight line out, before the tool goes up the vertical lead-out arc. For **In control** make
-the line longer than the tool's radius.
+is on the straight line out, before the tool goes up the vertical lead-out arc. For **In control** the
+line has to be longer than the tool's radius: the field starts at 1.1 × the radius.
 
 With **In control** the tool starts on the programmed line and moves over by its radius along it. Where
 that would cut an island or another wall, the line is halved until the tool is clear, but not below 1.1 ×
@@ -164,7 +170,9 @@ the tool's radius. The operation warns "lead-in line shortened to 4 mm where it 
 the same for the lead-out line. Where even the shortest line would cut the part, the operation is refused:
 choose another start point or a smaller tool.
 
-With a Lead line length of 0 there is no straight line to turn the compensation on or off along:
+With a Lead line length of 0 there is no straight line to turn the compensation on or off along. **In
+control** then cuts into the wall, with the warning "Lead line length is 0: In control cuts into the wall
+where the compensation comes on". For all three:
 
 - The vertical lead arcs are left out, with the warning "vertical leads need a Lead line length",
   and G40 goes with the retract.
@@ -183,6 +191,9 @@ on, G40 stays on the retract, there is no vertical lead-out arc, and the operati
 where the lead-out line would gouge the part". The MASSO post refuses such a contour, because a MASSO
 needs a straight line to turn the compensation off along: use a shorter Lead line length or another
 start point.
+
+An **In control** contour saved without a Lead line length gets the 1.1 × radius line once you regenerate
+its toolpath. One saved with 0 in the field keeps the 0.
 
 A contour saved with one of these three choices before OxCAM 0.6 gets no vertical arcs: both radii open
 at 0. G40 moves to its lead-out line. With **Wear** or **Inverse wear** and Lead radius 0, it also gets

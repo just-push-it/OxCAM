@@ -372,7 +372,10 @@ HeightsArea heightsArea(const Document& doc, const Setup& setup, const Operation
 // 105: a finish In control ends within Past back end on a part with a pointed end (#636, DL-0051)
 // 106: roughing a bore backs out along Z where its last pass ends inside the Clearance (#642,
 // DL-0020)
-inline constexpr int kToolpathRevision = 106;
+// 107: 2D contours keep their leads off the whole part and start where they fit, cut the walls that
+// rise from a picked floor, start In control with a lead line, go down beside a square tab at the
+// plunge feed and cut straight walls exactly straight (#656, DL-0151)
+inline constexpr int kToolpathRevision = 107;
 
 /// The containment (strategies::kBoundaryToolKey) of an operation that machined outside its
 /// machining boundary, which is no longer offered (#373): none chosen yet. Generation refuses it.

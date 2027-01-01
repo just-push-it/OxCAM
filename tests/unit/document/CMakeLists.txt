@@ -15,6 +15,7 @@ ocam_add_test(document
         DocumentTest.cpp
         EditsTest.cpp
         CarriedViseTest.cpp
+        ContourWallsTest.cpp
         ControlCompensationTest.cpp
         ItemCommandsTest.cpp
         FixturePostTest.cpp

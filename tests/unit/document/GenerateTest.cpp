@@ -1555,11 +1555,12 @@ TEST_CASE("contour outlines each on their own side", "[document][generate]") {
     CHECK(outsideBlock);
 }
 
-TEST_CASE("a contour of outlines at two heights warns once of smaller leads (DL-0142)",
+TEST_CASE("a contour of outlines at two heights warns once of its leads (DL-0142)",
           "[document][generate]") {
     using namespace fixtures::block_pocket;
     Fixture f("block_pocket.step", tooling::makeFlatEndMill(1, 6.0, 35.0, 50.0));
-    // Inside the pocket's outline and inside the block's: a 60 mm lead has no room in either.
+    // Inside the pocket's outline and inside the block's, both cut at the block's bottom: the part
+    // is solid there, so no lead has room in either (DL-0151).
     const cad::Model& model = *f.doc.model(f.modelId);
     std::vector<ShapeRef> geometry{f.faceAtHeight(kHeight - kPocketDepth)};
     for (int i = 1; i <= cad::subShapeCount(model, cad::SubShapeType::Edge); ++i) {
@@ -1581,9 +1582,10 @@ TEST_CASE("a contour of outlines at two heights warns once of smaller leads (DL-
                                      testing::stepDown(40.0)))
             .warnings;
     };
-    CHECK(warnings(3.0) == std::vector<std::string>{});
-    CHECK(warnings(60.0) ==
-          std::vector<std::string>{"lead-in/out made smaller where it would gouge the part"});
+    for (const double radius : {3.0, 60.0}) {
+        CHECK(warnings(radius) ==
+              std::vector<std::string>{"lead-in/out removed where it would gouge the part"});
+    }
 }
 
 TEST_CASE("outlines open to the side away from the part", "[document][generate]") {

@@ -958,8 +958,13 @@ void checkTabsUncut(const toolpath::Toolpath& tp, const std::vector<TabRun>& run
     Vec3 pos = tp.start;
     for (const auto& m : tp.moves) {
         if (m.kind != MoveKind::Rapid) {
-            const auto pts =
-                m.isArc() ? toolpath::sampleArc(pos, m, 0.002) : std::vector<Vec3>{pos, m.end};
+            auto pts = m.isArc() ? toolpath::sampleArc(pos, m, 0.002) : std::vector<Vec3>{pos};
+            if (!m.isArc()) {
+                const int n = std::max(1, static_cast<int>(std::ceil((m.end - pos).norm() / 0.5)));
+                for (int k = 1; k <= n; ++k) {
+                    pts.push_back(pos + (m.end - pos) * (static_cast<double>(k) / n));
+                }
+            }
             for (const Vec3& q : pts) {
                 if (q.z() >= top - 1e-9) {
                     continue;
@@ -988,6 +993,74 @@ void checkTabsUncut(const toolpath::Toolpath& tp, const std::vector<TabRun>& run
 }
 
 } // namespace
+
+TEST_CASE("contour tabs: wide ones do not leave out a wall cut in open runs",
+          "[strategies][contour][tabs]") {
+    // Another wall 6 mm off the right side: the tool does not fit there, so the outline is cut in
+    // an open run, which has no tabs. These would cover the whole outline.
+    Harness h(tooling::makeFlatEndMill(1, 10, 25, 70));
+    const geom2d::Regions part{rect(0, 0, 50, 30)};
+    ContourParams p;
+    p.walls = {part.front().outer, geom2d::Polyline({{{56, -20}, 0.0}, {{56, 50}, 0.0}}, false)};
+    const auto without = contour(part, 0.0, -10.0, p, h.context());
+    p.tabs.enabled = true;
+    p.tabs.count = 3;
+    p.tabs.width = 150.0;
+    p.tabs.height = 3.0;
+    const auto with = contour(part, 0.0, -10.0, p, h.context());
+    REQUIRE_FALSE(cutPassesAt(without, -10.0).empty());
+    CHECK(with.moves == without.moves);
+}
+
+TEST_CASE("contour tabs: a pass cut in open runs off another wall leaves them too",
+          "[strategies][contour][tabs]") {
+    Harness h(tooling::makeFlatEndMill(1, 10, 25, 70));
+    const double r = 5.0;
+    const geom2d::Regions part{rect(0, 0, 50, 30)};
+    ContourParams p;
+    p.stepDown = 4.0;
+    p.tabs.enabled = true;
+    p.tabs.count = 4;
+    p.tabs.width = 4.0;
+    p.tabs.height = 3.0;
+    for (const TabShape shape : {TabShape::Square, TabShape::Triangle}) {
+        for (const CompensationMode mode : {CompensationMode::Computer, CompensationMode::Wear}) {
+            p.tabs.shape = shape;
+            p.compensation = mode;
+            p.leadLength = mode == CompensationMode::Wear ? 2.0 : 0.0;
+            p.walls.clear();
+            p.passes = 1;
+            p.springPass = false;
+            const auto tabs = runsAt(contour(part, 0.0, -10.0, p, h.context()), -7.0);
+            REQUIRE(tabs.size() == 4);
+            // Another wall 12 mm off the right side: room for the last pass and not for the one
+            // 4 mm farther out. Its length and place move the ends of the open run along the
+            // outline, onto and beside the tabs.
+            p.passes = 2;
+            p.passSpacing = 4.0;
+            p.springPass = true;
+            for (double y = -12.0; y <= 42.0; y += 2.0) {
+                INFO("wall at " << y << (shape == TabShape::Square ? ", square" : ", triangle"));
+                p.walls = {part.front().outer,
+                           geom2d::Polyline({{{62, y}, 0.0}, {{62, y + 1.0}, 0.0}}, false)};
+                const auto tp = contour(part, 0.0, -10.0, p, h.context());
+                checkTabsUncut(tp, tabs, r, 4.0, -10.0, 3.0, shape == TabShape::Triangle);
+                CHECK(std::none_of(tp.warnings.begin(), tp.warnings.end(), [](const auto& w) {
+                    return w.find("holding tabs") != std::string::npos;
+                }));
+                // The outer pass still goes to the floor between the tabs.
+                CHECK(std::any_of(tp.moves.begin(), tp.moves.end(), [](const auto& m) {
+                    return m.feedClass == FeedClass::Cut && m.end.x() < -8.9 && m.end.z() < -9.999;
+                }));
+                for (const auto& m : tp.moves) {
+                    if (m.kind != MoveKind::Rapid && m.feedClass == FeedClass::Cut) {
+                        CHECK(m.feedRate == h.feeds.cut);
+                    }
+                }
+            }
+        }
+    }
+}
 
 TEST_CASE("contour tabs: the tool goes over them on the lowest levels",
           "[strategies][contour][tabs]") {
@@ -1882,11 +1955,16 @@ TEST_CASE("contour: vertical leads are beyond the lead line with G41/G42 (DL-014
             const auto none = cut();
             CHECK(leadHeight(none, FeedClass::LeadIn) == 0.0);
             CHECK(leadHeight(none, FeedClass::LeadOut) == 0.0);
-            CHECK(none.warnings ==
-                  std::vector<std::string>{"vertical leads need a Lead line length"});
+            std::vector<std::string> expected;
+            if (mode == CompensationMode::Control) { // the wall is cut as it comes on (DL-0151)
+                expected = {"Lead line length is 0: In control cuts into the wall where the "
+                            "compensation comes on"};
+            }
             p.verticalLeadIn = 0.0;
             p.verticalLeadOut = 0.0;
-            CHECK(cut().warnings.empty()); // none asked for
+            CHECK(cut().warnings == expected); // none asked for
+            expected.push_back("vertical leads need a Lead line length");
+            CHECK(none.warnings == expected);
             p.verticalLeadOut.reset();
             // 0 is none.
             p.leadLength = 5.0;
@@ -2604,4 +2682,166 @@ TEST_CASE("contour: a lead line without an arc is checked along all of it",
     CHECK(blocked.warnings ==
           std::vector<std::string>{"lead-in/out removed where it would gouge the part",
                                    "vertical lead-in/out removed where it would gouge the part"});
+}
+
+TEST_CASE("a contour's leads keep off the rest of the part (#656)",
+          "[strategies][contour][leads]") {
+    Harness h(tooling::makeFlatEndMill(1, 10.0, 30.0, 70.0));
+    const geom2d::Regions block{{geom2d::Polyline::rectangle({0, 0}, {100, 60}), {}}};
+    // A wall standing 12 mm in front of the block's long front side: the tool goes between them,
+    // its leads do not. (The tool's tip at a position of its centre.)
+    const auto wall = [](double from, double to) {
+        return [from, to](const Vec2& q) {
+            const double dx = std::max({from - q.x(), q.x() - to, 0.0});
+            const double dy = std::max({-30.0 - q.y(), q.y() + 12.0, 0.0});
+            return std::hypot(dx, dy) < 4.99 ? 0.0 : -20.0;
+        };
+    };
+    const auto leadsClear = [](const toolpath::Toolpath& tp,
+                               const std::function<double(const Vec2&)>& tip) {
+        Vec3 pos = tp.start;
+        bool clear = true;
+        for (const auto& m : tp.moves) {
+            if (m.kind != MoveKind::Rapid) {
+                const std::vector<Vec3> ends = m.isArc()
+                                                   ? toolpath::sampleArc(pos, m, 1e-3)
+                                                   : std::vector<Vec3>{0.5 * (pos + m.end), m.end};
+                for (const Vec3& q : ends) {
+                    clear = clear && tip(q.head<2>()) <= q.z() + 0.02;
+                }
+            }
+            pos = m.end;
+        }
+        return clear;
+    };
+    const auto smaller = [](const toolpath::Toolpath& tp) {
+        return std::any_of(tp.warnings.begin(), tp.warnings.end(), [](const std::string& w) {
+            return w.find("made smaller") != std::string::npos ||
+                   w.find("removed") != std::string::npos;
+        });
+    };
+    ContourParams p;
+    CHECK_FALSE(leadsClear(contour(block, 0.0, -10.0, p, h.context()), wall(-50, 150)));
+    p.partTip = wall(-50.0, 150.0);
+    SECTION("the start moves to where the leads fit as set") {
+        const auto tp = contour(block, 0.0, -10.0, p, h.context());
+        CHECK(leadsClear(tp, p.partTip));
+        CHECK_FALSE(smaller(tp));
+    }
+    SECTION("a picked start stays and its leads are made smaller") {
+        p.start = Vec2(50.0, 0.0);
+        const auto tp = contour(block, 0.0, -10.0, p, h.context());
+        CHECK(leadsClear(tp, p.partTip));
+        CHECK(smaller(tp));
+        // On the front side still.
+        const auto cut = std::find_if(tp.moves.begin(), tp.moves.end(),
+                                      [](const auto& m) { return m.feedClass == FeedClass::Cut; });
+        REQUIRE(cut != tp.moves.end());
+        CHECK_THAT(std::prev(cut)->end.y(), WithinAbs(-5.0, 1e-3));
+    }
+    SECTION("where they fit nowhere, they are made smaller") {
+        p.partTip = [](const Vec2& q) {
+            return q.x() < -7.0 || q.x() > 107.0 || q.y() < -7.0 || q.y() > 67.0 ? 0.0 : -20.0;
+        };
+        const auto tp = contour(block, 0.0, -10.0, p, h.context());
+        CHECK(leadsClear(tp, p.partTip));
+        CHECK(smaller(tp));
+    }
+    SECTION("the tabs are placed from the new start") {
+        p.tabs.enabled = true;
+        p.tabs.count = 4;
+        p.tabs.width = 5.0;
+        p.tabs.height = 2.0;
+        const auto tp = contour(block, 0.0, -10.0, p, h.context());
+        CHECK(leadsClear(tp, p.partTip));
+        CHECK_FALSE(smaller(tp));
+        CHECK(runsAt(tp, -8.0).size() == 4);
+    }
+    SECTION("an open contour has no other start") {
+        OpenContour open;
+        open.path = geom2d::Polyline::fromPoints({{0, 0}, {100, 0}}, false);
+        open.left = false;
+        const auto tp = openContour(open, 0.0, -10.0, p, h.context());
+        CHECK(leadsClear(tp, p.partTip));
+        CHECK(smaller(tp));
+    }
+}
+
+TEST_CASE("straight down beside a square tab is at the plunge feed (#656)",
+          "[strategies][contour][tabs]") {
+    Harness h(tooling::makeFlatEndMill(1, 10.0, 30.0, 70.0));
+    const geom2d::Regions block{{geom2d::Polyline::rectangle({0, 0}, {100, 60}), {}}};
+    ContourParams p;
+    p.verticalLeadIn = 0.0;
+    p.verticalLeadOut = 0.0;
+    p.tabs.enabled = true;
+    p.tabs.count = 4;
+    p.tabs.width = 5.0;
+    p.tabs.height = 2.0;
+    const Context ctx = h.context();
+    REQUIRE(ctx.feeds.plunge != ctx.feeds.cut);
+    const auto tp = contour(block, 0.0, -10.0, p, ctx);
+    Vec3 pos = tp.start;
+    int down = 0, up = 0;
+    for (const auto& m : tp.moves) {
+        if (m.kind == MoveKind::Linear && (m.end.head<2>() - pos.head<2>()).norm() < 1e-9) {
+            if (std::abs(pos.z() + 8.0) < 1e-9 && std::abs(m.end.z() + 10.0) < 1e-9) {
+                ++down;
+                CHECK(m.feedClass == FeedClass::Plunge);
+                CHECK(m.feedRate == ctx.feeds.plunge);
+            } else if (std::abs(pos.z() + 10.0) < 1e-9 && std::abs(m.end.z() + 8.0) < 1e-9) {
+                ++up;
+                CHECK(m.feedRate == ctx.feeds.cut);
+            }
+        }
+        pos = m.end;
+    }
+    CHECK(down == 4);
+    CHECK(up == 4);
+}
+
+TEST_CASE("a contour cuts straight walls exactly straight (#656)", "[strategies][contour]") {
+    Harness h(tooling::makeFlatEndMill(1, 10.0, 30.0, 70.0));
+    const double b = std::tan(kPi / 8.0);
+    // 100 x 60 with corners of 8.
+    const geom2d::Regions block{{geom2d::Polyline({{{8, 0}, 0.0},
+                                                   {{92, 0}, b},
+                                                   {{100, 8}, 0.0},
+                                                   {{100, 52}, b},
+                                                   {{92, 60}, 0.0},
+                                                   {{8, 60}, b},
+                                                   {{0, 52}, 0.0},
+                                                   {{0, 8}, b}},
+                                                  true),
+                                 {}}};
+    for (const ContourSide side : {ContourSide::Outside, ContourSide::Inside}) {
+        ContourParams p;
+        p.side = side;
+        const auto tp = contour(block, 0.0, -10.0, p, h.context());
+        Vec3 pos = tp.start;
+        int walls = 0;
+        for (const auto& m : tp.moves) {
+            const Vec2 d = (m.end - pos).head<2>();
+            if (m.feedClass == FeedClass::Cut && m.kind == MoveKind::Linear && d.norm() > 10.0) {
+                ++walls;
+                CHECK(std::min(std::abs(d.x()), std::abs(d.y())) < 1e-5);
+            }
+            pos = m.end;
+        }
+        CHECK(walls == 5); // one of them in two, from the start
+    }
+}
+
+TEST_CASE("In control's lead line starts long enough for its tool (#656)",
+          "[strategies][contour][params]") {
+    const tooling::Tool tool = tooling::makeFlatEndMill(1, 10.0, 30.0, 70.0);
+    const auto line = [&](const Json& values) {
+        return contourParams(values, tool, nullptr).leadLength;
+    };
+    CHECK(line(Json::object()) == 0.0);
+    CHECK(line(Json{{"compensation", "wear"}}) == 0.0);
+    CHECK(line(Json{{"compensation", "inverse_wear"}}) == 0.0);
+    CHECK_THAT(line(Json{{"compensation", "control"}}), WithinAbs(5.5, 1e-12));
+    CHECK(line(Json{{"compensation", "control"}, {"lead_length", 0.0}}) == 0.0);
+    CHECK(line(Json{{"compensation", "control"}, {"lead_length", 7.0}}) == 7.0);
 }

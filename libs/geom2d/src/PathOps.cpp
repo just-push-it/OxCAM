@@ -98,9 +98,8 @@ std::optional<double> fitsArc(const std::vector<Vec2>& pts, std::size_t i, std::
     return sweep;
 }
 
-} // namespace
-
-Polyline fitArcs(const std::vector<Vec2>& input, bool closed, double tolerance) {
+// fitArcs with a tolerance of its own for the lines.
+Polyline fit(const std::vector<Vec2>& input, bool closed, double tolerance, double lineTolerance) {
     std::vector<Vec2> pts;
     pts.reserve(input.size() + 1);
     for (const Vec2& p : input) {
@@ -124,7 +123,7 @@ Polyline fitArcs(const std::vector<Vec2>& input, bool closed, double tolerance) 
     while (i < last) {
         // Longest line from i.
         std::size_t lineEnd = i + 1;
-        while (lineEnd < last && fitsLine(pts, i, lineEnd + 1, tolerance)) {
+        while (lineEnd < last && fitsLine(pts, i, lineEnd + 1, lineTolerance)) {
             ++lineEnd;
         }
         // Longest arc from i.
@@ -150,6 +149,46 @@ Polyline fitArcs(const std::vector<Vec2>& input, bool closed, double tolerance) 
         out.push_back({pts.back(), 0.0});
     }
     return {std::move(out), closed};
+}
+
+} // namespace
+
+Polyline fitArcs(const std::vector<Vec2>& points, bool closed, double tolerance) {
+    return fit(points, closed, tolerance, tolerance);
+}
+
+Polyline fitArcsKeepingLines(const std::vector<Vec2>& points, bool closed, double tolerance) {
+    // Points on one line: to the rounding of an offset (Clip.hpp: 1e-6 mm).
+    constexpr double kInLine = 3e-6;
+    const double lineTolerance = std::min(tolerance, kInLine);
+    const std::size_t n = points.size();
+    const auto length = [&](std::size_t i) {
+        return (points[(i + 1) % n] - points[i]).norm();
+    };
+    std::size_t longest = 0;
+    for (std::size_t i = 1; closed && i < n; ++i) {
+        longest = length(i) > length(longest) + 1e-9 ? i : longest;
+    }
+    // A loop that starts a point into a corner would leave that point's chord as a short line next
+    // to the wall: fitted from the start of its longest line instead, unless it is a curve all
+    // round.
+    if (!closed || n < 3 || length(longest) <= 1.5 * std::max(length(0), length(n - 1))) {
+        return fit(points, closed, tolerance, lineTolerance);
+    }
+    std::vector<Vec2> turned(points.begin() + static_cast<std::ptrdiff_t>(longest), points.end());
+    turned.insert(turned.end(), points.begin(),
+                  points.begin() + static_cast<std::ptrdiff_t>(longest));
+    Polyline out = fit(turned, closed, tolerance, lineTolerance);
+    // The first vertex the loop comes to from where it was given.
+    auto& v = out.vertices();
+    for (const Vec2& p : points) {
+        const auto at = std::find_if(v.begin(), v.end(), [&](const Vertex& x) { return x.p == p; });
+        if (at != v.end()) {
+            std::rotate(v.begin(), at, v.end());
+            break;
+        }
+    }
+    return out;
 }
 
 ClosestPoint closestPoint(const Polyline& path, const Vec2& p) {
