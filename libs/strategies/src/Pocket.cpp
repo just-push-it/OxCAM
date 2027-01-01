@@ -1171,17 +1171,25 @@ public:
         }
         if (p_.stayDown && !finished()) {
             // Over what this level cleared, and where the way in goes down beside the stock.
-            Regions cleared =
-                geom2d::sweep(pathsAtDepth(tp_, levelFirstMove, levelStart, z, tol), r_, clip_);
+            Regions beside;
             if (!room.air.empty()) {
-                cleared = geom2d::unite(cleared, geom2d::offset(room.air, r_, clip_), clip_);
-                cleared = geom2d::unite(
-                    cleared,
+                beside = geom2d::unite(
+                    geom2d::offset(room.air, r_, clip_),
                     geom2d::subtract(geom2d::offset(room.wide, r_, clip_), p_.stockOutline, clip_),
                     clip_);
             }
-            clearWay_ = geom2d::offset(cleared, -(r_ - 4.0 * tol), clip_);
-            return;
+            const auto paths = pathsAtDepth(tp_, levelFirstMove, levelStart, z, tol);
+            bool first = true;
+            for (const double radius : travelRadii()) {
+                const Regions cleared =
+                    geom2d::unite(geom2d::sweep(paths, radius, clip_), beside, clip_);
+                const Regions over = geom2d::offset(cleared, -(radius - 4.0 * tol), clip_);
+                clearWay_ = first ? over : geom2d::intersect(clearWay_, over, clip_);
+                first = false;
+            }
+            if (!clearWay_.empty()) {
+                return;
+            }
         }
         b_.retractTo(retract_);
     }
@@ -1208,6 +1216,42 @@ public:
     }
 
 private:
+    /// How far round the tool's centre the level has to be cut for the tool to go over it at the
+    /// entry gap. A tool with a corner radius leaves ridges between its passes: out to where its
+    /// bottom is k gaps above the tip, what stands may be as high as it leaves it that far from a
+    /// pass. None where the gap is too small to tell.
+    std::vector<double> travelRadii() const {
+        double flat = 0.0;
+        std::optional<Cutter> cutter;
+        try {
+            cutter.emplace(ctx_.tool);
+            flat = cutter->flatRadius();
+        } catch (const Error&) {
+            return {};
+        }
+        if (flat >= r_ - 1e-9) {
+            return {r_};
+        }
+        constexpr int kMost = 32;
+        const double gap = ctx_.heights.entry();
+        const double corner = cutter->lo(r_);
+        if (gap <= 0.0 || corner / gap > kMost) {
+            return {};
+        }
+        std::vector<double> out;
+        for (double height = gap; height < corner; height += gap) {
+            double low = flat;
+            double high = r_;
+            for (int k = 0; k < 40; ++k) {
+                const double mid = 0.5 * (low + high);
+                (cutter->lo(mid) <= height ? low : high) = mid;
+            }
+            out.push_back(low);
+        }
+        out.push_back(r_);
+        return out;
+    }
+
     toolpath::Toolpath& tp_;
     toolpath::PathBuilder& b_;
     const LevelsPlan& plan_;

@@ -414,7 +414,7 @@ const Regions& PocketRoom::partAbove(double z) const {
             const std::array<Vec3, 3> corners{p_.part->vertices[tri[0]], p_.part->vertices[tri[1]],
                                               p_.part->vertices[tri[2]]};
             const auto [low, high] = std::minmax({corners[0].z(), corners[1].z(), corners[2].z()});
-            if (high <= z || low >= from || p_.part->triangleNormal(t).z() < 1e-3) {
+            if (high <= z || low > from || p_.part->triangleNormal(t).z() < 1e-3) {
                 continue;
             }
             pieces.push_back(clippedPlan(corners, z, true));
@@ -523,6 +523,14 @@ LevelRoom PocketRoom::at(double z) const {
         rings.push_back({r_, 0.0});
     }
     LevelRoom room;
+    // Around the obstacles at this height (DL-0034).
+    const auto keepOutOf = [&](Regions& area) {
+        for (const KeepOut& k : p_.keepOut) {
+            if (k.at) {
+                area = geom2d::subtract(area, k.at(z), clip_);
+            }
+        }
+    };
     Regions inner; // without the open sides
     Regions lowest;
     for (std::size_t k = 0; k < rings.size(); ++k) {
@@ -542,19 +550,18 @@ LevelRoom PocketRoom::at(double z) const {
     if (open_.empty()) {
         room.centres = std::move(room.wide);
         room.wide.clear();
+        if (!p_.keepOut.empty()) {
+            keepOutOf(room.centres);
+            room.centres = opened(room.centres, clip_);
+        }
         return room;
     }
     const Regions stock = geom2d::offset(p_.stockOutline, kPastStock * 2.0 * r_, clip_);
     room.centres =
         geom2d::intersect(room.wide, uniteAcrossSharedEdges(lowest, stock, kSlack, clip_), clip_);
-    for (const KeepOut& k : p_.keepOut) {
-        if (k.at) {
-            const Regions out = k.at(z);
-            room.centres = geom2d::subtract(room.centres, out, clip_);
-            room.wide = geom2d::subtract(room.wide, out, clip_);
-            inner = geom2d::subtract(inner, out, clip_);
-        }
-    }
+    keepOutOf(room.centres);
+    keepOutOf(room.wide);
+    keepOutOf(inner);
     room.centres = opened(room.centres, clip_);
     // Only what the pocket needs: the pieces the tool gets to through the opening, and those that
     // reach floor it cannot reach otherwise (one narrower than the tool).

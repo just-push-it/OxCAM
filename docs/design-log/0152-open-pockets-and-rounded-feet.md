@@ -94,7 +94,9 @@ operation with a Helix radius of its own gets that as the smallest too.
 
 Off by default. When on, and the straight way from the end of a level to the start of the next lies
 over what has been cut, the tool rises to just above the next level's material instead of to the
-retract height. Otherwise it retracts.
+retract height. Otherwise it retracts. A tool with a corner radius leaves ridges between its passes,
+so its whole bottom has to clear what the level left, at the entry gap above it. With no entry gap it
+retracts.
 
 ### Stock to leave
 

@@ -1685,7 +1685,12 @@ void adoptToolLengths(Project& p) {
                     params[to] = v.get<double>() * size;
                 }
             };
+            const bool ratio = params.contains("helix_radius_ratio");
             convert("helix_radius_ratio", "helix_radius", 0.5 * diameter);
+            if (ratio && op.type == "pocket2d" && params.contains("helix_radius") &&
+                !params.contains("min_helix_radius")) {
+                params["min_helix_radius"] = params.at("helix_radius"); // as in migratePockets
+            }
             convert("lead_radius_ratio", "lead_radius", diameter);
             convert("peck_ratio", "peck_depth", diameter);
             convert("pitch_ratio", "plunge_spacing", diameter);

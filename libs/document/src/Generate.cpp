@@ -1336,6 +1336,27 @@ geom3d::Mesh partMeshInWcs(const Document& doc, const Setup& setup, double defle
     return mesh;
 }
 
+/// The setup's part and every other model the operation's geometry is on.
+geom3d::Mesh pickedPartsInWcs(const Document& doc, const Setup& setup, const Operation& op) {
+    std::vector<Uuid> ids;
+    if (setup.modelId) {
+        ids.push_back(*setup.modelId);
+    }
+    for (const ShapeRef& ref : op.geometry) {
+        ids.push_back(ref.modelId);
+    }
+    geom3d::Mesh out;
+    for (auto it = ids.begin(); it != ids.end(); ++it) {
+        const ModelEntry* entry = doc.project().findModel(*it);
+        if (entry && std::find(ids.begin(), it, *it) == it) {
+            geom3d::Mesh mesh = cad::tessellate(requireModel(doc, entry->id), {0.01, 0.2});
+            mesh.transform(modelToWcs(*entry, setup));
+            out.append(mesh);
+        }
+    }
+    return out;
+}
+
 /// The setup's fixtures and workholding as one triangle mesh in the WCS (empty without them),
 /// or in `frame` (given in the WCS: an operation's own frame). They are placed on the setup
 /// itself (the workholding closes on the stock as the setup's WCS has it), then moved.
@@ -3886,7 +3907,7 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
         strategies::PocketParams params = strategies::pocketParams(op.parameters, *tool, preset);
         if (addRims(floors, doc, setup, op, ctx.chordTolerance)) {
             params.stockOutline = stock.outline;
-            params.part = std::make_shared<const geom3d::Mesh>(partMeshInWcs(doc, setup, 0.01));
+            params.part = std::make_shared<const geom3d::Mesh>(pickedPartsInWcs(doc, setup, op));
         }
         if (restStock) {
             const double minThickness = restStock->minThickness;

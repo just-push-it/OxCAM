@@ -274,12 +274,19 @@ private:
                 continue;
             }
             take(g);
-            for (TopExp_Explorer ex(face(g), TopAbs_EDGE); ex.More(); ex.Next()) {
-                const TopoDS_Edge& edge = TopoDS::Edge(ex.Current());
-                for (const int h : across(edge, g)) {
-                    if (!seen_[static_cast<std::size_t>(h)] && isWallOver(edge, g, h)) {
-                        seen_[static_cast<std::size_t>(h)] = 1;
-                        take(h);
+            // The wall over it, which can be several faces one over the other.
+            std::vector<int> under{g};
+            while (!under.empty()) {
+                const int u = under.back();
+                under.pop_back();
+                for (TopExp_Explorer ex(face(u), TopAbs_EDGE); ex.More(); ex.Next()) {
+                    const TopoDS_Edge& edge = TopoDS::Edge(ex.Current());
+                    for (const int h : across(edge, u)) {
+                        if (!seen_[static_cast<std::size_t>(h)] && isWallOver(edge, u, h)) {
+                            seen_[static_cast<std::size_t>(h)] = 1;
+                            take(h);
+                            under.push_back(h);
+                        }
                     }
                 }
             }

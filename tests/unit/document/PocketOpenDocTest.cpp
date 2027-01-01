@@ -321,6 +321,10 @@ TEST_CASE("2D pockets of earlier projects keep their allowances, helix and order
         CHECK(one.parameters.at("stock_to_leave_xy") == 0.0);
         CHECK(one.parameters.at("stock_to_leave_z") == 0.2);
         CHECK_FALSE(one.parameters.contains("min_helix_radius"));
+        f.edit([](Operation& op) { op.parameters = Json{{"helix_radius_ratio", 1.2}}; });
+        const Operation ratio = reopened(f.doc, 5);
+        CHECK(ratio.parameters.at("helix_radius") == Approx(4.8));
+        CHECK(ratio.parameters.at("min_helix_radius") == Approx(4.8));
         f.pick({kFoot.floor, kFootOpen.floor});
         f.edit(
             [](Operation& op) { op.heights.bottom = {HeightRef::PartBottom, 20.0, std::nullopt}; });
