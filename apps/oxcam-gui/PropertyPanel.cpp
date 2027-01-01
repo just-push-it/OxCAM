@@ -36,6 +36,7 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
+#include <QListWidget>
 #include <QMessageBox>
 #include <QMouseEvent>
 #include <QPointer>
@@ -153,7 +154,7 @@ void PropertyPanel::withPick(const QString& id, std::optional<cad::SubShapeType>
     stopWcsPick();
     stopAlignPick();
     stopGeometryPick();
-    emit highlightShapes({});
+    emit viewSelectionDropped();
     pending_ = PendingPick{id, type, std::move(apply)};
     updatePicking();
     showHeightsOverlay();    // the heights' planes go while a pick waits (#195)
@@ -333,6 +334,7 @@ void PropertyPanel::refreshLater() {
 }
 
 void PropertyPanel::viewSelectionChanged(bool individual, bool second) {
+    clearGeometryRows(); // the view shows what was clicked there instead
     if (alignPick_ && doc_) {
         // A face, edge or vertex of the model being placed, then one of another model.
         for (const ViewPick& pick : viewPicks_ ? viewPicks_() : std::vector<ViewPick>{}) {
@@ -365,7 +367,7 @@ void PropertyPanel::viewSelectionChanged(bool individual, bool second) {
         std::vector<document::ShapeRef> clicked =
             pickedShapes_ ? pickedShapes_() : std::vector<document::ShapeRef>{};
         if (!clicked.empty()) {
-            emit highlightShapes({});
+            emit viewSelectionDropped();
         }
         std::erase_if(clicked,
                       [&](const document::ShapeRef& r) { return !accepts(*op, *owner, r); });
@@ -880,6 +882,10 @@ QFormLayout* PropertyPanel::newForm(const QString& title) {
         disconnect(tabs_, nullptr, this, nullptr);
         tabs_ = nullptr;
     }
+    if (geometryList_) { // nor does its geometry list: the rows selected in it are kept
+        disconnect(geometryList_, nullptr, this, nullptr);
+        geometryList_ = nullptr;
+    }
     setWidget(page); // deletes the previous page
     return form;
 }
@@ -1046,8 +1052,11 @@ QFormLayout* PropertyPanel::finishTabs() {
         }
         // Leaving the Geometry tab ends picking its geometry, as Done does (#275); coming back
         // does not start it again.
-        if (geometryPick_ && !(tab && tab->objectName() == QStringLiteral("tab_geometry"))) {
-            stopGeometryPick();
+        if (!(tab && tab->objectName() == QStringLiteral("tab_geometry"))) {
+            clearGeometryRows();
+            if (geometryPick_) {
+                stopGeometryPick();
+            }
         }
     });
     // Each tab scrolls back to where it was once its rows are laid out (a hidden tab's when it
@@ -1094,6 +1103,7 @@ void PropertyPanel::showSelection(const Selection& selection) {
     }
     if (!(selection == selection_)) {
         chipPinned_.clear(); // a chip's highlight belongs to its page
+        setGeometryRows({}); // as do the geometry list's rows
     }
     if (pending_ && !(selection == selection_)) {
         pending_.reset();
@@ -1126,7 +1136,12 @@ void PropertyPanel::showSelection(const Selection& selection) {
     setChipHighlight({});
     setDimensions({});
     QTimer::singleShot(0, this, [this] { showHeightsOverlay(); });
-    const auto compact = qScopeGuard([this] { compactPage(); });
+    const auto compact = qScopeGuard([this] {
+        if (!geometryList_) {
+            setGeometryRows({}); // the page has no list any more
+        }
+        compactPage();
+    });
     if (!doc_) {
         setWidget(new QWidget);
         return;

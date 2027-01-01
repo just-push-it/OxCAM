@@ -972,6 +972,13 @@ void Scene::showMarks() {
     // The operation's geometry, then over it the highlighted feature.
     drawShapes(marked_, colors_.geometry, markPrs_);
     drawShapes(highlighted_, colors_.selected, highlightPrs_);
+    for (auto& [id, mark] : highlightPrs_) {
+        // Edges as thick as the selection's: without an aspect of its own a presentation draws
+        // them in OCCT's thin red.
+        mark.first->Attributes()->SetWireAspect(
+            new Prs3d_LineAspect(quantity(colors_.selected), Aspect_TOL_SOLID, 3.0));
+        context_->Redisplay(mark.first, false);
+    }
 }
 
 void Scene::drawShapes(const std::vector<MarkedShape>& shapes, std::uint32_t rgb,
