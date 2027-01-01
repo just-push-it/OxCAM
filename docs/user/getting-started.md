@@ -36,12 +36,27 @@ stay as they are both times.
 There is also a `.zip` with the same programs, for a PC where you can't install: see
 [The archives](#the-archives).
 
+### macOS
+
+OxCAM needs macOS 15 or newer and a Mac with Apple silicon. Open
+`OxCAM-<version>-Darwin-arm64.dmg` and drag OxCAM to Applications. The first time you start it,
+macOS asks whether to open an app you downloaded.
+
+A double-click on a project (`.ocam`) then opens it in OxCAM, and one on a tool library
+(`.ocamtools`) adds it to your [tool libraries](tool-library.md) and shows it.
+
+The command-line program is in the app: `/Applications/OxCAM.app/Contents/MacOS/oxcam-cli`.
+
+To update, quit OxCAM and drag the newer version to Applications in its place. To uninstall, drag
+OxCAM to the Trash. Your projects, settings and libraries stay as they are both times.
+
 ### The archives
 
 The `.zip` for Windows and the `.tar.gz` for macOS and Linux need no installing. Unpack the
 archive and run `bin/oxcam-gui`. The archive has the program, the command-line `oxcam-cli`, and in
 `share/oxcam` the built-in posts, machines and setup sheet and a sample tool library. Keep the
-archive's folders together: OxCAM reads its built-in posts and machines from `share/oxcam`.
+archive's folders together: OxCAM reads its built-in posts and machines from `share/oxcam`. In the
+macOS app those files are in `OxCAM.app/Contents/Resources`.
 
 ### Linux
 
@@ -104,11 +119,14 @@ Operations use the project's own tools, and a new project has none. OxCAM lists 
 to begin with, so add one first:
 
 1. Open **Libraries > Tool Libraries**.
-2. Click **Import** and choose the sample library that comes with OxCAM,
-   `share/oxcam/tool-libraries/sample-metric.ocamtools` in the folder you unpacked. With the
-   AppImage, run `./OxCAM-*.AppImage --appimage-extract 'usr/share/oxcam/tool-libraries/*'`:
-   the library is then in `squashfs-root/usr/share/oxcam/tool-libraries`. Or click
-   **New Library** and add your own tools with **New Tool**.
+2. Click **Import** and choose the sample library that comes with OxCAM, `sample-metric.ocamtools`.
+   With the Windows installer it is in `share\oxcam\tool-libraries` in the folder OxCAM is installed in,
+   normally `C:\Program Files\OxCAM`. In the macOS app it is in
+   `OxCAM.app/Contents/Resources/tool-libraries`. In an archive it is in
+   `share/oxcam/tool-libraries`, in the folder you unpacked. With the AppImage, run
+   `./OxCAM-*.AppImage --appimage-extract 'usr/share/oxcam/tool-libraries/*'`: the library is then in
+   `squashfs-root/usr/share/oxcam/tool-libraries`. Or click **New Library** and add your own tools with
+   **New Tool**.
 3. Check the tool's cutting preset. A preset holds the speeds, feeds and depths of cut for one
    material or job, and operations take their speeds and feeds only from a preset. The sample
    library's values are generic starting points: replace them with your tool vendor's data.

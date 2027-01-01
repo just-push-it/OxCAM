@@ -3,7 +3,7 @@
 - **Status:** implemented
 - **Module:** libs/tooling (`CuttingPreset::leadFeedPerRev`, `ToolLibrary`), libs/document
   (`PresetOverrides`, `adoptExplicitFeeds`), libs/strategies (`turningFeeds`, `turnFace`, `turnRough`,
-  `turnFinish`), apps/opencam-gui (`CuttingPresetDialog`, `PropertyPanel`, `ToolLibraryDialog`)
+  `turnFinish`), apps/oxcam-gui (`CuttingPresetDialog`, `PropertyPanel`, `ToolLibraryDialog`)
 - **Patent gate:** low (citation only). A feed value.
 - **Author(s):** OxCAM contributors
 

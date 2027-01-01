@@ -32,10 +32,10 @@ if(WIN32)
     # older one, has no such DLLs to load, so the archive carries them next to the programs.
     set(CMAKE_INSTALL_SYSTEM_RUNTIME_DESTINATION ${CMAKE_INSTALL_BINDIR})
     include(InstallRequiredSystemLibraries)
-    # The Qt platform plugin is installed by apps/opencam-gui (where Qt is found).
+    # The Qt platform plugin is installed by apps/oxcam-gui (where Qt is found).
 else()
     # vcpkg's default Linux and macOS triplets link dependencies statically. A shared Qt
-    # platform plugin, when the port builds one, is installed by apps/opencam-gui.
+    # platform plugin, when the port builds one, is installed by apps/oxcam-gui.
     install(TARGETS ${OCAM_INSTALL_TARGETS} RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_STRIP)
         # GCC's debug information is in the executables themselves (macOS keeps it apart): it

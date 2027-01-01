@@ -1,7 +1,7 @@
 # DL-0078: Setting up a setup's workholding in its own dialog
 
 - **Status:** implemented
-- **Module:** apps/opencam-gui (`WorkholdingSetupDialog`, `MainWindow::setUpWorkholding`, the setup page's workholding and jaw
+- **Module:** apps/oxcam-gui (`WorkholdingSetupDialog`, `MainWindow::setUpWorkholding`, the setup page's workholding and jaw
   rows), libs/document (`Document::takeWorkholding`, `Document::updateWorkholding`)
 - **Patent gate:** low (citation only): lists of the project's and the library's templates, and a view. Nothing here makes a
   toolpath or changes the output.

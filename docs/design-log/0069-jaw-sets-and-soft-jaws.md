@@ -2,7 +2,7 @@
 
 - **Status:** implemented
 - **Module:** libs/document (`JawMount`, `JawSet`, `JawOption`, `SetupWorkholding` jaw choices, `poseWorkholding`, `posedPartModel`,
-  `softJawBoring`, workholding file version 4), libs/cad (`subtracted`), libs/strategies (`turn_soft_jaws`), apps/opencam-gui (the
+  `softJawBoring`, workholding file version 4), libs/cad (`subtracted`), libs/strategies (`turn_soft_jaws`), apps/oxcam-gui (the
   workholding library's Jaws section, the setup page's jaw choices)
 - **Patent gate:** low (citation only) by the risk table: rigid placement of jaws from datums, and DL-0020's turning roughing in a
   region worked out from the setup. Generating an operation from the setup is new automation, so the change carries

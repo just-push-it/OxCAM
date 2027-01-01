@@ -4,7 +4,7 @@
 - **Module:** libs/toolpath (`FixtureHit`, `Toolpath::fixtureHits`, `expandCycles`,
   `moveBeforeExpansion`, `transformed`), libs/sim (`FixtureCollision::contact`), libs/document
   (the multi-axis fixture check in `generateIn`, `FixtureHits.hpp`, `lowerSetup`), libs/agent
-  (the generate report), apps/opencam-gui (`PropertyPanel` issues box, `MainWindow::toolpathState`,
+  (the generate report), apps/oxcam-gui (`PropertyPanel` issues box, `MainWindow::toolpathState`,
   `MainWindow::showFixtureHit`, `SimulationPanel::simulate`), libs/view (`ToolpathPrs`)
 - **Patent gate:** low (citation only). Nothing new is computed: the check of DL-0035 and DL-0100,
   its results kept instead of thrown.

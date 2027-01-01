@@ -1,7 +1,7 @@
 # DL-0134: Lathe roughing past the part's back end (#531)
 
 - **Status:** implemented
-- **Module:** libs/strategies (`Turning.cpp`, `beyondEnvelope`)
+- **Module:** libs/strategies (`Turning.cpp`, `beyondEnvelope`, `onBehind`)
 - **Patent gate:** low (citation only). It corrects the region the classic axial and radial
   roughing passes of [DL-0020](0020-turning-strategies.md) work in.
 - **Author(s):** OxCAM contributors
@@ -33,6 +33,15 @@ diameter or its bore:
 
 With a value of 0 the region is the same as before, point for point.
 
+**The passes along the profile (#621).** Finish and roughing's profile pass follow the part itself, and
+behind the back end they followed its back face down as steeply as the insert allows: 5.7 mm into the bar
+for a VNMG 5 mm behind a 40 mm shaft. `onBehind` lets the profile they follow go on behind the back end at
+the diameter it has there, after the allowance. Behind a chamfer or a round that alone would leave stock at
+the rear edge, 0.026 mm at 45° with a 0.4 mm nose: the nose would touch the straight line behind the edge
+before the end of the chamfer. There the profile goes on down first, until the nose touches nothing but the
+edge, and straight on from that. With a 0.4 mm nose at 45° that is 0.117 mm lower. A blind bore has none and stays as it is. A Z back behind
+the part is the same case.
+
 ## Sources
 
 The classic lathe roughing cycle, as cited in DL-0020.
@@ -48,6 +57,11 @@ plain, chamfered and stepped bushes and a cup, outside and inside, along and acr
 without the profile pass and an allowance. Each is cut in the simulation: no gouge, no rapid
 through the stock, the warnings of a value of 0. Along Z the level passes are compared move for move
 with those at 0.
+
+"finishing past the back end goes straight on behind the part (#621)": finish in both compensations and
+rough with its profile pass, outside and in a bore, plain and chamfered back ends, both directions, with
+Past back end and with a Z back. The tip stays at the back end's radius to the new end, or lower by what the
+chamfer needs, the part is whole, and nothing is left on a square end or a 45° chamfer up to the edge.
 
 ## Known limitations
 

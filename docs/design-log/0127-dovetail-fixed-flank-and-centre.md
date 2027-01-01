@@ -3,7 +3,7 @@
 - **Status:** implemented
 - **Module:** libs/document (`StockHolding::fixedFlank`, `StockHolding::centre`, `dovetailWidth`,
   `dovetailOffCentre`, `onRotaryMount`, `poseWorkholding`, `posedForSetup`, `checkPatternCopies`),
-  libs/cad (`ModelInfo::centreOfMass`), apps/opencam-gui (the dovetail wizard, the fixture's
+  libs/cad (`ModelInfo::centreOfMass`), apps/oxcam-gui (the dovetail wizard, the fixture's
   holding properties)
 - **Patent gate:** low (citation only). Plane geometry and a centre of mass.
 - **Author(s):** OxCAM contributors

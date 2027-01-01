@@ -2,7 +2,7 @@
 
 - **Status:** implemented
 - **Module:** libs/document (`ToolOrientation`, `OrientationAngles`, `operationFrame`, project
-  file, `operation.set`), apps/opencam-gui (operation panel, Orientation tab)
+  file, `operation.set`), apps/oxcam-gui (operation panel, Orientation tab)
 - **Patent gate:** low (citation only). Composition of rotations about coordinate axes and its
   inverse (Euler angles).
 - **Author(s):** OxCAM contributors

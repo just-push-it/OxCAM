@@ -87,7 +87,7 @@ project then posts the same on any computer. When the library has a newer versio
 post, the setup page offers **Update from library**.
 
 Your post library ("My posts") is a folder of `.js` files: `posts` in OxCAM's application data
-folder (on Windows `%APPDATA%\OxCAM\OxCAM\posts`), or the folder in the `postLibraryFolder`
+folder (on Windows normally `C:\Users\<your name>\OxCAM\posts`), or the folder in the `postLibraryFolder`
 setting. Every file there that loads is offered. [Managing posts](#managing-posts) shows how to
 fill it without leaving OxCAM.
 

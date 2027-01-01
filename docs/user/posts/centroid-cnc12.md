@@ -119,6 +119,7 @@ The `probeInput` option is the PLC input the probe is on (negative: the input op
 Its default, 0, stops on any configured probe device (CNC12 5.20 and later). As on the
 [generic posts](fanuc-base.md#probing), what the probe measures is not used: a feature check
 writes its moves and says the check is not made, and a cycle that sets a work offset is refused.
+The post writes no code to switch the probe on, and warns about it.
 
 ### Mill options
 

@@ -24,7 +24,7 @@ the earlier operations left. A part that is not round, with flats, lugs or a hex
 outline it sweeps as it turns, so nothing that sticks out is turned away. A typical job on a Ø50 mm 6061 bar, on an XZ+C lathe:
 
 1. **Face** with a CNMG 80° insert, 0.8 mm nose.
-2. **Rough** with the same insert, **Stock to leave** 0.3 mm.
+2. **Rough** with the same insert, **Stock to leave (Ø)** 0.6 mm and **Stock to leave (Z)** 0.3 mm.
 3. **Finish** with a VNMG 35° insert, 0.4 mm nose.
 4. **Groove** and **Thread** where the part has them.
 5. **Part off** with a 3 mm parting blade.
@@ -189,10 +189,16 @@ not face: material in front of the part's front face is left to a **Face** opera
 | **Side** | Outside (OD) | The outside diameter, or a bore (**Inside (ID)**). Inside roughing needs a bore in the stock: tube stock, or a drilling operation before it. |
 | **Pattern** | Along Z (turning) | **Along Z (turning)**: passes along the spindle axis. **Across Z (facing)**: radial passes stepping along it, for parts wider than they are long. |
 | **Direction** | Towards the chuck | **Away from the chuck** is back turning: it needs a left-hand or neutral tool and room to start behind what it cuts. |
-| **Stock to leave** | 0.3 mm | Left on the profile for the finishing operation. |
+| **Stock to leave (Ø)** | 0.6 mm | Left on diameters for the finishing operation. 0.6 leaves a 20 mm diameter at 20.6 mm. |
+| **Stock to leave (Z)** | 0.3 mm | Left on faces and shoulders, along Z. |
 | **Pull-off** | 0.5 mm | How far the tool pulls off at 45° after each pass. |
 | **Past back end** | 0 mm | How far beyond the part's back end the passes may run. Not used while **Z back** is set. |
 | **Profile pass** | On | A last pass along the allowance that takes off the steps the level passes left. |
+
+On a taper or a radius both values add up, as **U** and **W** do in a G71 cycle: the whole profile
+moves by the first on the diameter and by the second along Z, away from the material. With 1.0 (Ø) and
+0.1 (Z), a 45° taper ends up 1.2 mm bigger in diameter; with 1.0 and 0 it is exactly 1.0 mm bigger. A
+groove no wider than twice the Z value is not cut, and a warning says so. **Finish** uses its two values the same way.
 
 A **Z front** and **Z back** with none of the part between them are refused. So is a **Z front**
 with stock left next to it where the tool comes in: machine that stock first, or start further
@@ -217,10 +223,14 @@ One pass along the profile, from the front back, outside or in a bore.
 | **Side** | Outside (OD) | As for roughing. |
 | **Compensation** | In computer | **In computer**: the program is the nose path, already offset. **In control (G41/G42)**: the program is the profile, and the control offsets the nose, so wear and a different nose radius are set on the machine. |
 | **Direction** | Towards the chuck | As for roughing. |
-| **Stock to leave** | 0 mm | Left on the profile. Negative cuts under it. |
+| **Stock to leave (Ø)** | 0 mm | Left on diameters. Negative cuts under size: -1.0 takes a 20 mm diameter to 19 mm. |
+| **Stock to leave (Z)** | 0 mm | Left on faces and shoulders, along Z. Negative cuts them back. |
+| **Spring pass** | Off | Repeats the whole pass at the same points, feed and speed, for what deflection left. |
 | **Past back end** | 0 mm | How far beyond the part's back end the pass may run. Not used while **Z back** is set. |
 
-With **In control (G41/G42)**, the control needs the tool's nose radius and tip orientation on its
+With **In control (G41/G42)**, the program leaves out fillets and grooves the nose does not fit, and
+runs a round a little larger than the nose there. Where the lead-out or the pass's last move is too short
+for the nose, `G40` is on the lead-out instead of on the rapid after it, so the nose goes straight out. The control needs the tool's nose radius and tip orientation on its
 offset page, and the tool's **Orientation** in OxCAM must be the one the cut needs: generation
 refuses otherwise and says which. With **Z front** set, the pass starts one nose radius in front of it
 (away from the chuck, one nose radius behind **Z back**), so the nose clears a shoulder there. With
@@ -228,7 +238,14 @@ refuses otherwise and says which. With **Z front** set, the pass starts one nose
 simulation shows.
 
 Over the whole profile the pass stops where the stock it starts from ends, such as at a hole drilled
-before it. With **Z back** set it runs to there.
+before it. With **Z back** set it runs to there. In a blind bore with a flat bottom, a finish that
+reaches the bottom or its corner, a chamfer or taper included, feeds along the whole bottom to the centre.
+
+With a negative **Stock to leave (Z)**, the pass still starts from the part's front and runs in at the first
+diameter. With **Z front** set, it starts there.
+
+Down a drill point, a finish and roughing's **Profile pass** end where the nose touches both sides of the
+cone. That leaves a small tip at the very bottom: 0.07 mm high with a 0.4 mm nose on a 118° point.
 
 At the end of the pass, an outside tool that finishes against stock still left behind the
 part, such as the bar left for parting off, feeds up that stock's face until it is clear of it,
@@ -244,13 +261,17 @@ across its width, each down to the floor.
 | Parameter | Default | What it does |
 | --- | --- | --- |
 | **Side** | Outside (OD) | **Outside (OD)**, **Inside (ID)** (needs a bore in the stock), or **Face**: grooves in the front face, plunging along Z. |
-| **Stock to leave** | 0 mm | Left on the groove's walls and floor. |
+| **Stock to leave (Ø)** | 0 mm | Left on the groove's floor diameter. In a face groove, left on the diameters of its walls. |
+| **Stock to leave (Z)** | 0 mm | Left on each wall, along Z. In a face groove, left on its floor. |
 | **Plunge step** | 80% of the insert width | Sideways step between plunges, at most the insert width. |
 | **Peck depth** | 0 mm | Depth of each peck; the tool backs off 0.5 mm between pecks. 0 is one plunge. |
 
 Each plunge feeds in from the **Feed** height: by default just clear of the whole stock, so of the bar.
 On a turned part, set **Stock** to **Remaining stock** (or only the reference of **Feed**), and each
 plunge starts just clear of the turned diameter instead.
+
+In a face groove, each plunge stops at the highest point of the part under the insert. Beside a ring
+in the groove's floor, the stock the square insert can't reach stays.
 
 A groove narrower than the insert is skipped with a warning. A part with no grooves on the chosen
 side gives an empty toolpath and a warning.
@@ -355,7 +376,8 @@ clamp in the jaws while they are bored. See
 
 | Parameter | Default | What it does |
 | --- | --- | --- |
-| **Stock to leave** | 0 mm | Left on the bore (or step) for a later pass. |
+| **Stock to leave (Ø)** | 0 mm | Left on the diameter of the bore (or step) for a later pass. |
+| **Stock to leave (Z)** | 0 mm | Left on its floor, along Z. |
 | **Pull-off** | 0.5 mm | How far the tool pulls off at 45° after each pass. |
 | **Profile pass** | On | A last pass along the bore's wall and floor, to size. |
 

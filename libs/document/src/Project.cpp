@@ -742,6 +742,9 @@ std::vector<std::string> WorkholdingTemplate::validate() const {
                     [](double t) { return !(t > 0.0); })) {
         issues.emplace_back("a parallel's thickness must be more than 0");
     }
+    if (softJawGap.value_or(0.0) < 0.0 || softJawClearance < 0.0 || softJawRelief < 0.0) {
+        issues.emplace_back("the soft jaws' gap, clearance and corner relief are 0 or more");
+    }
     if (softJaws) {
         if (parallels.increment > 0.0) {
             issues.emplace_back("a vise has soft jaws or parallels, not both: turn Soft jaws off, "

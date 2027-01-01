@@ -2,7 +2,7 @@
 
 - **Status:** implemented
 - **Module:** libs/tooling (`MillGeometry::leftHand`), libs/toolpath (`CycleType::TapLeft`, `spindleReverse`), libs/strategies
-  (`tap`, `drill`), libs/post (`Lower`, `FanucLathe`, back-plot), data/posts, apps/opencam-gui (`ToolLibraryDialog`)
+  (`tap`, `drill`), libs/post (`Lower`, `FanucLathe`, back-plot), data/posts, apps/oxcam-gui (`ToolLibraryDialog`)
 - **Patent gate:** low (citation only). Code syntax from controllers' documentation.
 - **Author(s):** OxCAM contributors
 

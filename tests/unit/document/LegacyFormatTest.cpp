@@ -8,6 +8,7 @@
 #include <ocam/document/Document.hpp>
 #include <ocam/document/Generate.hpp>
 #include <ocam/document/ProjectIo.hpp>
+#include <ocam/document/SoftJaws.hpp>
 #include <ocam/document/ToolpathCache.hpp>
 #include <ocam/document/Workholding.hpp>
 #include <ocam/foundation/Cancel.hpp>
@@ -133,6 +134,40 @@ TEST_CASE("a version 12 project and its version 6 vise open", "[document][io][le
     REQUIRE(doc.project().setups.front().workholding);
     CHECK_FALSE(doc.project().setups.front().workholding->softJaws);
     CHECK(toJson(doc.project()).dump().find("soft_jaws") == std::string::npos);
+}
+
+TEST_CASE("a version 13 project with soft jaws and its version 7 vise open",
+          "[document][io][legacy][softjaws]") {
+    // As saved before stops and a flat moving jaw (#578); never regenerate them.
+    const auto dir = std::filesystem::path(OCAM_SOURCE_DIR) / "tests/fixtures";
+    const WorkholdingTemplate vise =
+        loadWorkholdingFile(dir / "workholding-v7/soft_jaw_vise.ocamhold").workholding;
+    CHECK(vise.softJaws);
+    CHECK_FALSE(vise.softJawGap);
+    CHECK(vise.softJawClearance == 0.0);
+    CHECK(vise.softJawRelief == 0.0);
+    CHECK(toJson(vise).at("version") == kWorkholdingVersion);
+    CHECK_FALSE(toJson(vise).contains("soft_jaws_start"));
+
+    Document doc = Document::open(dir / "project-v13/soft_jaws_project.ocam");
+    CHECK_FALSE(doc.isModified());
+    CHECK(doc.openNotes().empty());
+    int holding = 0;
+    for (const Setup& s : doc.project().setups) {
+        CHECK_FALSE(softJawsOutOfDate(doc, s));
+        if (s.workholding && s.workholding->softJaws) {
+            ++holding;
+            REQUIRE(s.workholding->softJaws->model);
+            CHECK(s.workholding->softJaws->clearance == 0.2);
+            CHECK(s.workholding->softJaws->stops.empty());
+            CHECK_FALSE(s.workholding->softJaws->flat);
+        }
+    }
+    CHECK(holding == 1);
+    const std::string written = toJson(doc.project()).dump();
+    for (const char* key : {"\"stops\"", "\"moving_jaw\"", "\"fixed_jaw\""}) {
+        CHECK(written.find(key) == std::string::npos);
+    }
 }
 
 TEST_CASE("an OpenCAM tool library and machine load", "[document][io][legacy]") {

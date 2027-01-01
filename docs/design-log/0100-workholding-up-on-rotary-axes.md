@@ -3,7 +3,7 @@
 - **Status:** implemented
 - **Module:** libs/document (`SetupWorkholding::up`, `holdingFrame`, `snappedWcsAxis`,
   `poseWorkholding`, `posedForSetup`, `workholdingUpOn`, the multi-axis fixture check in
-  `generateToolpath`), apps/opencam-gui (setup page workholding, placement dialog, wizard wording)
+  `generateToolpath`), apps/oxcam-gui (setup page workholding, placement dialog, wizard wording)
 - **Patent gate:** low (citation only). Signed axis permutations and the bounding box of a box
   under them.
 - **Author(s):** OxCAM contributors

@@ -2,7 +2,7 @@
 
 - **Status:** implemented
 - **Module:** libs/tooling (`turningToolParts`), libs/document (`OperationSimulation::toolParts`,
-  `SimulationCache`), apps/opencam-gui (`InsertPrs`, `SimulationPanel`)
+  `SimulationCache`), apps/oxcam-gui (`InsertPrs`, `SimulationPanel`)
 - **Patent gate:** low (citation only). Drawing known shapes.
 - **Author(s):** OxCAM contributors
 

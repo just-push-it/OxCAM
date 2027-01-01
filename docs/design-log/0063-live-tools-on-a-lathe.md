@@ -4,7 +4,7 @@
 - **Module:** libs/strategies (`drive`), libs/cad (`axialEnvelope`, `turnsAboutZ`), libs/document (`liveDrive`,
   `generateToolpath`, `checkLiveHoles`, `simulateSetup`, `latheComparison`), libs/machine (`solveLiveLathe`),
   libs/sim (`cutHoles`), libs/post (`LiveTool`, `FanucLathe`, data/posts/haas-lathe.js, back-plot),
-  apps/opencam-gui (`PropertyPanel`, `SimulationPanel`)
+  apps/oxcam-gui (`PropertyPanel`, `SimulationPanel`)
 - **Patent gate:** low (citation only). Drilling at a C angle is ordinary lathe practice; code syntax from controller
   documentation.
 - **Author(s):** OxCAM contributors

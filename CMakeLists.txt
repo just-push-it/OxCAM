@@ -4,9 +4,9 @@
 cmake_minimum_required(VERSION 3.25)
 
 project(OxCAM
-    VERSION 0.5.3
+    VERSION 0.6.0
     DESCRIPTION "Clean-room open-source CAM"
-    HOMEPAGE_URL "https://github.com/opencam/opencam"
+    HOMEPAGE_URL "https://github.com/just-push-it/OxCAM"
     LANGUAGES CXX)
 
 if(PROJECT_SOURCE_DIR STREQUAL PROJECT_BINARY_DIR)
@@ -51,7 +51,7 @@ list(APPEND CMAKE_MODULE_PATH ${PROJECT_SOURCE_DIR}/cmake)
 include(CompilerWarnings)
 include(Sanitizers)
 include(ModuleGraph)
-include(OpenCAMHelpers)
+include(OxCAMHelpers)
 
 # Imported targets are directory-scoped, so OpenCASCADE is found here for libs/cad, the GUI and
 # the fixture generator alike.

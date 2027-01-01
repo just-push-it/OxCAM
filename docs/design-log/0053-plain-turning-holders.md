@@ -2,7 +2,7 @@
 
 - **Status:** implemented
 - **Module:** libs/tooling (`TurningStick`, `makeTurningStick`, `turningBody`), libs/document
-  (`generateToolpath`), apps/opencam-gui (`ToolLibraryDialog`, `ToolProfileView`)
+  (`generateToolpath`), apps/oxcam-gui (`ToolLibraryDialog`, `ToolProfileView`)
 - **Patent gate:** low (citation only). Plain geometry.
 - **Author(s):** OxCAM contributors
 

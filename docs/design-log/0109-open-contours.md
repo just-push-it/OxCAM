@@ -3,7 +3,7 @@
 - **Status:** implemented
 - **Module:** libs/document (`ShapeRef::contour`, `ShapeRef::reverse`, `GeometrySide::Left` and
   `Right`, `contourChain`, `automaticContourSide`, project file version 3), libs/strategies
-  (`OpenContour`, `openContour`, `chamferOpen`), apps/opencam-gui (`PropertyPanel` pick bar)
+  (`OpenContour`, `openContour`, `chamferOpen`), apps/oxcam-gui (`PropertyPanel` pick bar)
 - **Patent gate:** low. Cutting beside an open chain of edges, on one side of it, with leads at
   its ends, is common CAM practice; nothing here follows a particular product's design.
 - **Author(s):** OxCAM contributors

@@ -31,7 +31,7 @@ PrivilegesRequired=admin
 DefaultDirName={autopf}\OxCAM
 DisableProgramGroupPage=yes
 WizardStyle=modern dynamic
-SetupIconFile=..\..\apps\opencam-gui\icons\oxcam.ico
+SetupIconFile=..\..\apps\oxcam-gui\icons\oxcam.ico
 UninstallDisplayIcon={app}\{#AppExe}
 UninstallDisplayName=OxCAM
 OutputDir={#OutputDir}
@@ -39,7 +39,7 @@ OutputBaseFilename={#OutputName}
 Compression={#Compression}
 SolidCompression=yes
 ChangesAssociations=yes
-; The window holds these while it runs (apps/opencam-gui/main.cpp). Setup and Uninstall then ask
+; The window holds these while it runs (apps/oxcam-gui/main.cpp). Setup and Uninstall then ask
 ; the user to close it, and never close it themselves: a project may have unsaved changes.
 AppMutex={#Mutexes}
 CloseApplications=no
@@ -73,7 +73,7 @@ Filename: "{app}\{#AppExe}"; Flags: nowait runasoriginaluser; Check: RunByOxCAM
 Type: files; Name: "{app}\files-to-remove.txt"
 
 [Code]
-// Updating from the app (apps/opencam-gui/UpdateSystem.cpp): OxCAM runs this installer with
+// Updating from the app (apps/oxcam-gui/UpdateSystem.cpp): OxCAM runs this installer with
 // /OxCAMUpdate=<event>. By now it has the user's permission: setting the event tells OxCAM to
 // close, and the installer starts the new one at the end.
 function OpenEvent(Access: DWORD; Inherit: BOOL; Name: String): THandle;

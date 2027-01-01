@@ -2,7 +2,7 @@
 
 - **Status:** implemented
 - **Module:** libs/machine (`MachineOrientation`, `defaultOrientation`, `Machine::orientation` and `standing()`, machine file
-  version 12, the enclosure's door and roof), apps/opencam-gui (`OcctView::setReferenceFrame`'s standing, the view cube's
+  version 12, the enclosure's door and roof), apps/oxcam-gui (`OcctView::setReferenceFrame`'s standing, the view cube's
   names, the standard views, the simulation's first look, the machine library's Stands row)
 - **Patent gate:** low (citation only): a fixed rotation of the camera's frame, chosen by the user. Nothing here makes a
   toolpath or changes the output.

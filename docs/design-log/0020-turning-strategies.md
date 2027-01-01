@@ -76,8 +76,23 @@ front to the back.
 | **Thread** | ISO depth 0.6134 P by default, degressive radial infeed (depth · √(k/n)), spring passes, a run-up of 3 P in air, and constant rpm. Each pass is a spindle-synchronized `Move::pitch` move (posted as G32). |
 | **Part off** | The insert's right face cuts the part's back face. It plunges past the axis, with the preset's part-off end feed over the last `slow_distance` (DL-0054) and optional pecks. |
 
+**Finish's spring pass (#607, amended 2026-12-26).** Off by default. It appends the finish's own moves
+once more, so points, feeds, leads and G41/G42 are the first pass's; it is not worked out from the
+stock left, which a second Finish operation is, and which can end that one at an inside corner.
+
+- *Between the passes* the tool takes the finish's own way out, then goes straight back to where the
+  finish begins. It goes by the start point only where the insert would meet stock on that line that the
+  first pass has left: the stock less all that the insert went through (`sweptBy`), In control where
+  `noseByControl` takes it.
+- *Several passes,* between an Outer and an Inner limit, are run as a set twice: each stretch then has
+  the passes beside it finished before it is cut again.
+- *Simulating In control:* `latheCutPath` works out the single pass and repeats it. Its corrections at the
+  start and the end are for one pass.
+
 **Roughing levels in detail.** Each level's pass runs from the front towards −Z until the nose
-reaches C. A level exactly on the allowance is kept by testing just off the boundary. Material in
+reaches C. A level exactly on the allowance is kept by testing 1e-5 mm off the boundary: the outlines
+are exact to about 5e-7 mm, and with less the last pass stopped where it started on many diameters
+(#622). Material in
 front of the part's front face is left to facing. Levels with no material between them and the
 previous level are skipped.
 
@@ -94,9 +109,30 @@ Stock setting (DL-0133): the setup's with the earlier holes, or what the earlier
   Finish and roughing's profile pass do this. A finished bore leaves along Z at the smallest of
   the lead-out's radius and the narrowest bore (part and stock) between the end and the front,
   less the clearance.
+- *Out of a bore with bar behind the part (#629).* A bore's pass that ends behind the part's back end
+  leaves a step of bar there, around a narrower drilled hole. The lead-out used to back off by the
+  clearance and rapid in across that step, whose face a leading edge at 95° leaves sloped, so the
+  rapid faced it. Now the lead-out feeds on in at the same Z (`clearOfBarBehind`), as it does outside,
+  until the whole insert is the clearance off the hole. Where the insert is inside the hole already
+  after backing off, or no bar is left, the program is as before. In control the lead-out goes a nose
+  radius further, because the control still holds the nose that far off its end. A hole drilled no
+  further than the pass sends the tool to the axis through the bar, and the simulation reports what
+  that meets.
+- *Out of a bore after roughing (#642).* The clearance radius is measured at the narrowest bore the tool
+  passes, not at the depth where the profile pass ends, which in a drill point or a smaller step is
+  narrower still. Roughing used to rapid out to the clearance radius there. Where its last pass ends
+  closer to the axis than that, it now goes out along Z at the radius it has, and to the clearance
+  radius in front. With an inner or outer limit it left that way already (`followRun`).
 - *Trimming to the stock.* `trimmedToStock` keeps the last segment that comes within the nose of
   stock to cut, and now cuts that segment where it leaves that reach (bisection along it), so a
   pass does not run down a hole drilled past the bore it finishes.
+- *A blind bore's bottom (#633).* That trim takes 0.05 mm or less for nothing to cut, so a finish stopped
+  at the bottom's corner, and the rapid in to the axis went through what was left. Where a bore ends in a
+  flat bottom and the trimmed pass got to it, or into the round or chamfer up to it, the finish now goes on
+  to the axis (`toBottomCenter`), with nothing left there too. That includes a steep chamfer or a taper
+  already to size, which the trim ends partway: the rest is followed when it leans toward the axis by more
+  than about 1.1° per side. A pass that ends on a straight wall, above a deeper step or a drill point, ends
+  where it did, and so does one with an inner limit or a Z back.
 - *What roughing cannot reach.* The region a nose can sweep is the open side of the profile
   pass's nose-centre path (with the trailing and leading edge limits), grown by the nose radius
   (`noseReach`). Roughing's material less that region is what it leaves. Each piece that holds a
@@ -146,6 +182,14 @@ always carry the field, so only those files are filled in.
 
 ## Correctness and tests
 
+- **`TurningStockTest` "a finish's spring pass repeats its moves":** outside, in a bore and in a blind one,
+  both directions, both compensations, with and without limits: the second pass's feed moves equal the
+  first's, and the way back meets no stock. Two more have a disc of stock in front of the part, which
+  the tool goes round, and a bore whose front was not faced, where it goes straight back. `LatheStockTest` "nose compensation in the control" has the
+  posted and the simulated passes.
+- **`TurningStockTest` "a finish feeds along a blind bore's bottom":** 0, 0.02, 0.05 and 0.1 mm left, two
+  noses, a sharp and a round corner, both directions and compensations, and an inner limit. Another has a
+  step and a drill point below a shoulder, and a third a steep corner and a straight wall, both to size.
 - **Insert outlines (`tests/unit/tooling`):** the nose touches the tip box, the outline is
   counter-clockwise, ID tools are mirrored, and the groove width is right.
 - **Axial profile (`tests/unit/cad`):** the shaft's half profile has the right area and bounds.

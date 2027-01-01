@@ -79,7 +79,7 @@ function(ocam_check_module_deps module)
                                     "toolkits [${OCAM_OCCT_VIEW_TOOLKITS}], not ${dep}.")
             endif()
         elseif(dep MATCHES "${OCAM_QT_PATTERN}")
-            message(FATAL_ERROR "ModuleGraph: Qt (${dep}) may only be linked by apps/opencam-gui, "
+            message(FATAL_ERROR "ModuleGraph: Qt (${dep}) may only be linked by apps/oxcam-gui, "
                                 "not library '${module}'.")
         endif()
     endforeach()

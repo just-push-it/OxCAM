@@ -3,7 +3,7 @@
 - **Status:** implemented
 - **Module:** libs/document (`LatheFitting`, `Setup::turretBlocks`, `LatheTailstock::centre`, `turretLoad`, `latheSupports`, `oxcam.fitting`
   files, `data/fittings`), libs/machine (`LatheTurret::blockRadius`, `blockAlong`, machine file version 9), libs/sim (`TurretBlock` in the
-  machine check), apps/opencam-gui (`LatheFittingsDialog`, the setup page's stations and centre, the machine library's Stations and block seat,
+  machine check), apps/oxcam-gui (`LatheFittingsDialog`, the setup page's stations and centre, the machine library's Stations and block seat,
   `SimulationPanel`)
 - **Patent gate:** low (citation only). Rigid transforms from picked points, on top of DL-0067's check. Collisions are reported, never avoided. Not reviewed.
 - **Author(s):** OxCAM contributors

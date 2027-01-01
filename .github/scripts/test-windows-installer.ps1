@@ -63,6 +63,7 @@ Copy-Item $Project $ownProject
 Set-Content $ownPost '// mine'
 New-Item -Force 'HKCU:\Software\OxCAM\OxCAM\installer-test' | Out-Null
 Set-ItemProperty 'HKCU:\Software\OxCAM\OxCAM\installer-test' kept 'yes'
+Set-ItemProperty 'HKCU:\Software\OxCAM\OxCAM' installer-test-library "$env:APPDATA\OxCAM\OxCAM\tool-libraries\mine.ocamtools"
 $projectHash = (Get-FileHash $ownProject).Hash
 function Assert-UserFiles {
     Assert-That 'the project is unchanged' ((Test-Path $ownProject) -and (Get-FileHash $ownProject).Hash -eq $projectHash)
@@ -115,6 +116,53 @@ Assert-That "oxcam-cli runs and says $Version (it says $said)" ("$said" -like "*
 & $cli project info $ownProject | Out-Null
 Assert-That 'oxcam-cli reads the project' ($LASTEXITCODE -eq 0)
 
+Write-Host 'The first start can''t copy a file: OxCAM says so and goes on with the old ones'
+$folder = Join-Path $env:USERPROFILE 'OxCAM'
+$held = [IO.File]::Open($ownPost, 'Open', 'Read', 'None')
+Start-Process $gui "`"$ownProject`""
+$message = Wait-Window 'OxCAM'
+Assert-That "a message comes first (title: $($message.MainWindowTitle))" ($message.MainWindowTitle -eq 'OxCAM')
+$message.CloseMainWindow() | Out-Null
+$window = Wait-Window 'my part'
+Assert-That 'then OxCAM opens' ($null -ne $window)
+$held.Dispose()
+Assert-That 'there is no new folder' (-not (Test-Path $folder) -and -not (Get-ChildItem $env:USERPROFILE -Force -Filter 'OxCAM.copying*'))
+& $cli project info $ownProject | Out-Null
+Assert-That 'oxcam-cli still runs' ($LASTEXITCODE -eq 0)
+if ($window) { Assert-That 'it closes' ($window.CloseMainWindow() -and $window.WaitForExit(30000)) }
+
+Set-Content "$env:APPDATA\OxCAM\OxCAM\posts\after the failure.js" '// saved in the old folder'
+
+Write-Host 'The next start copies the settings and libraries, with two windows opened at once'
+# What it copies: also what the start before wrote.
+$old = @(Get-ChildItem "$env:APPDATA\OxCAM\OxCAM" -Recurse -File | ForEach-Object { "$($_.FullName) $((Get-FileHash $_.FullName).Hash)" })
+$atOnce = Join-Path $documents 'at once.ocam'
+Copy-Item $Project $atOnce
+Start-Process $gui "`"$ownProject`""
+Start-Process $gui "`"$atOnce`""
+$windows = @((Wait-Window 'my part'), (Wait-Window 'at once'))
+Assert-That 'both windows open' (@($windows | Where-Object { $_ }).Count -eq 2)
+Assert-That 'the folder is there, complete' (Test-Path "$folder\oxcam-user-folder.txt")
+Assert-That 'with the user''s post' ("$(Get-Content "$folder\posts\mine.js" -ErrorAction SilentlyContinue)" -eq '// mine')
+Assert-That 'and what was saved after the failure' (Test-Path "$folder\posts\after the failure.js")
+Assert-That 'and the settings' (Select-String -Quiet -Pattern '^kept=yes$' "$folder\OxCAM.ini")
+$library = Select-String -Pattern '^installer-test-library=' "$folder\OxCAM.ini"
+Assert-That "a setting that named a library in the old folder names the copy ($($library.Line))" (
+    $library.Line -like '*OxCAM\\tool-libraries\\mine.ocamtools' -and $library.Line -notlike '*Roaming*')
+Assert-That 'nothing unfinished is left' (-not (Get-ChildItem $env:USERPROFILE -Force | Where-Object Name -match '^OxCAM\.copying|oxcam-user-folder'))
+foreach ($each in $windows) { if ($each) { $each.CloseMainWindow() | Out-Null; $each.WaitForExit(30000) | Out-Null } }
+Assert-That 'the settings are used: they have a project first opened now' (Select-String -Quiet -SimpleMatch 'at once.ocam' "$folder\OxCAM.ini")
+Assert-That 'the old libraries are unchanged' ("$old" -eq "$(@(Get-ChildItem "$env:APPDATA\OxCAM\OxCAM" -Recurse -File | ForEach-Object { "$($_.FullName) $((Get-FileHash $_.FullName).Hash)" }))")
+
+Write-Host 'The file that marks the folder is deleted: the folder is still used'
+Remove-Item "$folder\oxcam-user-folder.txt"
+Start-Process $gui "`"$ownProject`""
+$window = Wait-Window 'my part'
+Assert-That 'it opens without a message' ($null -ne $window)
+if ($window) { Assert-That 'it closes' ($window.CloseMainWindow() -and $window.WaitForExit(30000)) }
+Assert-That 'the file is there again' (Test-Path "$folder\oxcam-user-folder.txt")
+Assert-That 'there is no second folder' (-not (Test-Path "$env:USERPROFILE\OxCAM files"))
+
 Write-Host 'Double-click the project, and install while OxCAM is open'
 Start-Process $ownProject
 $window = Wait-Window 'my part'
@@ -152,6 +200,7 @@ Assert-That 'the Start menu entry is gone' (-not (Test-Path $startMenu))
 foreach ($key in '.ocam', '.ocamtools', 'OxCAM.Project', 'OxCAM.ToolLibrary') {
     Assert-That "$key is no longer registered" (-not (Test-Path "HKLM:\Software\Classes\$key"))
 }
+Assert-That 'the copied settings and post are there' ((Test-Path "$folder\OxCAM.ini") -and (Test-Path "$folder\posts\mine.js"))
 Assert-UserFiles
 
 if ($script:failures) { throw "$($script:failures) check(s) failed." }

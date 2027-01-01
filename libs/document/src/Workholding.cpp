@@ -8,6 +8,7 @@
 #include "ocam/document/PostSetup.hpp"
 #include "ocam/document/Simulate.hpp"
 #include "ocam/document/SoftJaws.hpp"
+#include "ocam/document/ToolpathCache.hpp"
 
 #include <ocam/cad/Datum.hpp>
 #include <ocam/cad/Primitives.hpp>
@@ -36,7 +37,7 @@
 #include <set>
 
 namespace ocam::embedded {
-extern const std::string_view workholdingSchemaV7;
+extern const std::string_view workholdingSchemaV8;
 }
 
 namespace ocam::document {
@@ -752,6 +753,10 @@ const FormatSpec& workholdingFormat() {
         // Version 7 adds a vise's soft jaws (DL-0145): one of version 6 has none.
         s.migrations[6] = [](Json&) {
         };
+        // Version 8 adds what a vise's soft jaws start with (#578): those of version 7 start with
+        // OxCAM's own.
+        s.migrations[7] = [](Json&) {
+        };
         return s;
     }();
     return spec;
@@ -759,7 +764,7 @@ const FormatSpec& workholdingFormat() {
 
 const SchemaValidator& workholdingSchema() {
     static const SchemaValidator validator(
-        parseJson(embedded::workholdingSchemaV7, "workholding.v7.schema.json"));
+        parseJson(embedded::workholdingSchemaV8, "workholding.v8.schema.json"));
     return validator;
 }
 
@@ -870,6 +875,19 @@ Json toJson(const WorkholdingTemplate& w) {
     if (w.softJaws) {
         doc["soft_jaws"] = true;
     }
+    Json start = Json::object();
+    if (w.softJawGap) {
+        start["gap"] = *w.softJawGap;
+    }
+    if (w.softJawClearance != 0.0) {
+        start["clearance"] = w.softJawClearance;
+    }
+    if (w.softJawRelief != 0.0) {
+        start["corner_relief"] = w.softJawRelief;
+    }
+    if (!start.empty()) {
+        doc["soft_jaws_start"] = std::move(start);
+    }
     if (w.type) {
         doc["type"] = std::string(toString(*w.type));
     }
@@ -942,6 +960,12 @@ WorkholdingTemplate workholdingFromJson(Json doc, std::string_view sourceName) {
             w.parallels.length = j.value("length", w.parallels.length);
         }
         w.softJaws = doc.value("soft_jaws", false);
+        const Json start = doc.value("soft_jaws_start", Json::object());
+        if (start.contains("gap")) {
+            w.softJawGap = start.at("gap").get<double>();
+        }
+        w.softJawClearance = start.value("clearance", 0.0);
+        w.softJawRelief = start.value("corner_relief", 0.0);
         for (const Json& j : doc.at("holdings")) {
             StockHolding h;
             h.name = j.at("name").get<std::string>();
@@ -3033,6 +3057,23 @@ std::array<const WorkholdingPart*, 2> softJawParts(const WorkholdingTemplate& w,
     return {partOf(h.faceA), partOf(h.faceB)};
 }
 
+std::optional<int> fixedSoftJaw(const WorkholdingTemplate& w, const StockHolding& h) {
+    const auto range = openingRange(w, h, {});
+    if (!range || std::abs(range->second - range->first) < kTol) {
+        return std::nullopt;
+    }
+    const auto atOne = travelsForOpening(w, h, range->first, {});
+    const auto atOther = travelsForOpening(w, h, range->second, {});
+    const auto moves = [&](const std::string& face) {
+        const std::string member = datumMember(w, face);
+        return atOne.contains(member) && atOther.contains(member) &&
+               std::abs(atOne.at(member) - atOther.at(member)) > kTol;
+    };
+    const bool a = moves(h.faceA);
+    const bool b = moves(h.faceB);
+    return a == b ? std::nullopt : std::optional(a ? 1 : 0);
+}
+
 int softJawSolid(const Document& doc, const WorkholdingTemplate& w, const std::string& face) {
     const WorkholdingDatum* d = w.findDatum(face);
     const WorkholdingPart* part = d && d->part ? w.findPart(*d->part) : nullptr;
@@ -3344,14 +3385,59 @@ std::optional<WorkholdingPose> posedWithSoftJaws(const Document& doc, const Setu
     return pose;
 }
 
+/// The frame a mill's workholding is posed in (project frame): along the stock's axes (DL-0103),
+/// its up along Z.
+Transform3 posingFrame(const Setup& setup) {
+    Transform3 up = Transform3::Identity();
+    up.linear() = holdingFrame(setup.workholding->up);
+    return setup.wcs.toParent() * stockFrameInWcs(setup) * up;
+}
+
+/// `box`, the stock's box in posingFrame, with its bottom and its width between the jaws as the
+/// earlier setups left them: the width over the depth that is in the jaws. Along the jaws it stays,
+/// so the stock stays where it was in them.
+geom3d::Aabb3 closedOnWhatIsLeft(geom3d::Aabb3 box, const sim::Stock& left, int across,
+                                 double depth) {
+    double bottom = std::numeric_limits<double>::infinity();
+    const sim::DexelGrid& up = left.grid(2);
+    for (int j = 0; j < up.nv(); ++j) {
+        for (int i = 0; i < up.nu(); ++i) {
+            if (const sim::IntervalList& ray = up.ray(i, j); !ray.empty()) {
+                bottom = std::min(bottom, static_cast<double>(ray.front().lo));
+            }
+        }
+    }
+    double lo = std::numeric_limits<double>::infinity();
+    double hi = -lo;
+    const sim::DexelGrid& g = left.grid(across);
+    const double top = bottom + std::max(depth, g.spacing());
+    for (int j = 0; j < g.nv(); ++j) {
+        for (int i = 0; i < g.nu(); ++i) {
+            const double z = g.uAxis() == 2 ? g.u(i) : g.v(j);
+            const sim::IntervalList& ray = g.ray(i, j);
+            if (z >= bottom && z <= top && !ray.empty()) {
+                lo = std::min(lo, static_cast<double>(ray.front().lo));
+                hi = std::max(hi, static_cast<double>(ray.back().hi));
+            }
+        }
+    }
+    if (lo < hi) {
+        box.min.z() = bottom;
+        box.min[across] = lo;
+        box.max[across] = hi;
+    }
+    return box;
+}
+
 /// The setup's workholding placed around its stock, without the check of a chuck on a rotary
 /// axis (posedForSetup).
-std::optional<WorkholdingPose> posedAroundStock(const Document& doc, const Setup& setup) {
+std::optional<WorkholdingPose> posedAroundStock(const Document& doc, const Setup& setup,
+                                                bool onlyIfKept) {
     if (const Setup* source = workholdingSource(doc.project(), setup)) {
         // Kept from the source setup (DL-0101): where it closed there, on that setup's stock, at
         // the same place in the project (the stock, part and workholding are one clamped unit),
         // in this setup's WCS. Not closed again on what the source left.
-        std::optional<WorkholdingPose> pose = posedAroundStock(doc, *source);
+        std::optional<WorkholdingPose> pose = posedAroundStock(doc, *source, onlyIfKept);
         if (!pose) {
             return pose;
         }
@@ -3429,6 +3515,16 @@ std::optional<WorkholdingPose> posedAroundStock(const Document& doc, const Setup
             if (!inJaws.isEmpty()) {
                 bounds.min.head<2>() = inJaws.min.head<2>();
                 bounds.max.head<2>() = inJaws.max.head<2>();
+            }
+        }
+        // A vise closes on what the earlier setups left between its jaws (DL-0150), not on the
+        // block it was.
+        if (closesOnCarriedStock(doc.project(), setup)) {
+            CancelToken never;
+            if (const auto left = stockLeftByEarlierSetups(doc, setup, posingFrame(setup),
+                                                           onlyIfKept ? nullptr : &never)) {
+                bounds = closedOnWhatIsLeft(bounds, left->stock, sw.rotation % 180 == 0 ? 0 : 1,
+                                            gripDepthInUse(*w, *held, sw));
             }
         }
         bounds = geom3d::transformed(bounds, toWcs);
@@ -3949,8 +4045,9 @@ std::optional<WorkholdingReach> stockInTheWay(const Document& doc, const Setup& 
                             pose.parts[first.by].name};
 }
 
-std::optional<WorkholdingPose> posedForSetup(const Document& doc, const Setup& setup) {
-    std::optional<WorkholdingPose> pose = posedAroundStock(doc, setup);
+std::optional<WorkholdingPose> posedForSetup(const Document& doc, const Setup& setup,
+                                             bool onlyIfKept = false) {
+    std::optional<WorkholdingPose> pose = posedAroundStock(doc, setup, onlyIfKept);
     if (!pose || !setup.workholding) {
         return pose;
     }
@@ -4025,8 +4122,72 @@ std::optional<WorkholdingPose> setupWorkholdingPose(const Document& doc, const S
     return pose;
 }
 
-std::optional<WorkholdingPose> shownWorkholdingPose(const Document& doc, const Setup& setup) {
-    return posedForSetup(doc, setup);
+std::optional<WorkholdingPose> shownWorkholdingPose(const Document& doc, const Setup& setup,
+                                                    bool onlyIfKept) {
+    return posedForSetup(doc, setup, onlyIfKept);
+}
+
+bool closesOnCarriedStock(const Project& project, const Setup& setup) {
+    if (const Setup* source = workholdingSource(project, setup)) {
+        return closesOnCarriedStock(project, *source);
+    }
+    if (setup.stock.kind != StockKind::FromSetup || !setup.workholding) {
+        return false;
+    }
+    const SetupWorkholding& sw = *setup.workholding;
+    const machine::Machine* machine = findMachineFor(project, setup);
+    const WorkholdingTemplate* w = project.findWorkholding(sw.templateId);
+    const StockHolding* held = w ? holdingUsed(*w, sw) : nullptr;
+    const bool ownJaws = sw.cutsJaws || (sw.softJaws && sw.softJaws->model);
+    return machine && !machine->isLathe() && held && held->kind == HoldingKind::Jaws && !ownJaws;
+}
+
+namespace {
+
+std::optional<StockLeft> stockLeftToShow(const Document& doc, const Setup& setup,
+                                         CancelToken* cancel) {
+    if (!closesOnCarriedStock(doc.project(), setup)) {
+        return std::nullopt;
+    }
+    const Setup* vise = &setup;
+    while (const Setup* source = workholdingSource(doc.project(), *vise)) {
+        vise = source;
+    }
+    StockLeft out;
+    out.toProject = posingFrame(*vise);
+    const auto left = stockLeftByEarlierSetups(doc, setup, out.toProject, cancel);
+    if (!left) {
+        return std::nullopt;
+    }
+    out.stock = std::shared_ptr<const sim::Stock>(left, &left->stock);
+    return out;
+}
+
+} // namespace
+
+std::optional<StockLeft> shownStockLeft(const Document& doc, const Setup& setup, bool onlyIfKept) {
+    CancelToken never;
+    return stockLeftToShow(doc, setup, onlyIfKept ? nullptr : &never);
+}
+
+void workOutCarriedStock(const Document& doc, const Setup& setup, CancelToken& cancel) {
+    if (!closesOnCarriedStock(doc.project(), setup)) {
+        return;
+    }
+    (void)stockLeftToShow(doc, setup, &cancel);
+    if (const Setup* source = workholdingSource(doc.project(), setup)) {
+        workOutCarriedStock(doc, *source, cancel);
+    }
+}
+
+bool waitsForCarriedStock(const Document& doc, const Setup& setup) {
+    if (const Setup* source = workholdingSource(doc.project(), setup)) {
+        return waitsForCarriedStock(doc, *source) ||
+               (closesOnCarriedStock(doc.project(), setup) && !shownStockLeft(doc, setup, true));
+    }
+    return closesOnCarriedStock(doc.project(), setup) &&
+           !stockSources(doc.project(), setup).empty() &&
+           !stockLeftByEarlierSetups(doc, setup, posingFrame(setup), nullptr);
 }
 
 bool jawSetFits(const WorkholdingTemplate& chuck, const WorkholdingTemplate& jawSet) {

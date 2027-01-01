@@ -15,6 +15,8 @@ ocam_add_executable(oxcam-gui-test
         CopyHoldersCheck.hpp
         EditToolCheck.cpp
         EditToolCheck.hpp
+        FileOpenCheck.cpp
+        FileOpenCheck.hpp
         Focus.cpp
         Focus.hpp
         FormulaFieldsCheck.cpp
@@ -91,6 +93,8 @@ ocam_add_executable(oxcam-gui-test
         TurningSpindleCheck.hpp
         LoadLimitCheck.cpp
         LoadLimitCheck.hpp
+        UnfinishedEditsCheck.cpp
+        UnfinishedEditsCheck.hpp
         UnitFieldsCheck.cpp
         UnitFieldsCheck.hpp
         OperationDefaultsCheck.cpp
@@ -133,7 +137,7 @@ ocam_add_memory_cap(oxcam-gui-test 0)
 set_target_properties(oxcam-gui-test PROPERTIES AUTOMOC ON)
 # Runs from bin/ beside oxcam-gui, which copies Qt's platform plugin there.
 add_dependencies(oxcam-gui-test oxcam-gui)
-set(OCAM_GUI_SOURCE_DIR ${PROJECT_SOURCE_DIR}/apps/opencam-gui)
+set(OCAM_GUI_SOURCE_DIR ${PROJECT_SOURCE_DIR}/apps/oxcam-gui)
 
 # Needs a display (use xvfb-run on headless Linux). Label "gui" so CI can select it.
 add_test(NAME gui.smoke_test
@@ -1572,6 +1576,18 @@ add_test(NAME gui.libraries_menu
             --libraries-menu-test ${PROJECT_BINARY_DIR}/libraries_menu)
 set_tests_properties(gui.libraries_menu PROPERTIES LABELS gui TIMEOUT 120
     PASS_REGULAR_EXPRESSION "libraries menu check: all ok")
+add_test(NAME gui.file_open
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings-file_open
+            --quiet-windows --smoke-test ${OCAM_FIXTURE_DIR}/sample_project.ocam
+            --file-open-test ${PROJECT_BINARY_DIR}/file_open)
+set_tests_properties(gui.file_open PROPERTIES LABELS gui TIMEOUT 120
+    PASS_REGULAR_EXPRESSION "file open check: all ok")
+add_test(NAME gui.unfinished_edits
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings-unfinished_edits
+            --quiet-windows --smoke-test ${OCAM_FIXTURE_DIR}/sample_project.ocam
+            --unfinished-edits-test ${PROJECT_BINARY_DIR}/unfinished_edits)
+set_tests_properties(gui.unfinished_edits PROPERTIES LABELS gui TIMEOUT 300
+    PASS_REGULAR_EXPRESSION "unfinished edits check: all ok")
 # Help > Documentation and Report a Bug (#384): what the check does is in HelpMenuCheck.cpp.
 add_test(NAME gui.help_menu
     COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings-help_menu
@@ -1854,3 +1870,11 @@ if(MSVC)
 endif()
 add_test(NAME update.verification COMMAND test_update)
 set_tests_properties(update.verification PROPERTIES LABELS "gui-build" TIMEOUT 120)
+
+# The user folder's first copy on Windows (UserFilesTest.cpp); no window.
+add_executable(test_user_files UserFilesTest.cpp)
+target_link_libraries(test_user_files PRIVATE oxcam_gui_lib Catch2::Catch2WithMain)
+ocam_add_memory_cap(test_user_files ${OCAM_TEST_MEMORY_CAP_GB})
+ocam_set_warnings(test_user_files)
+add_test(NAME gui.user_files COMMAND test_user_files)
+set_tests_properties(gui.user_files PROPERTIES LABELS "gui-build" TIMEOUT 120)

@@ -294,6 +294,89 @@ TEST_CASE("soft jaws go straight down past the part's chamfers, rounds and narro
     CHECK(step);
 }
 
+TEST_CASE("soft jaws are cut to the full depth beside a shoulder that ends in rounded corners",
+          "[document][softjaws]") {
+    // A 40 x 60 mm plate with a shoulder 3 mm high along the fixed jaw's side. The clearance puts a
+    // round of its own size where the shoulder runs into the corner's (#643).
+    struct Case {
+        double corner, shoulder, grip;
+        std::vector<double> clearances;
+    };
+    const std::vector<Case> cases{
+        {5, 4, 8, {0.0, 0.01, 0.02, 0.03, 0.04, 0.05, 0.06, 0.07, 0.08, 0.09, 0.1, 0.2}},
+        {5, 4, 6, {0.0, 0.02, 0.05, 0.1, 0.15}},
+        {8, 6, 6, {0.0, 0.02, 0.05, 0.1, 0.15, 0.2}},
+        {8, 6, 8, {0.02, 0.05, 0.1, 0.15, 0.2}},
+    };
+    constexpr double kGap = 3.0;
+    for (const Case& c : cases) {
+        cad::Model part = cad::boxSolid({-20, -30, -c.grip}, {40, 60, 20});
+        for (const double x : {-1.0, 1.0}) {
+            for (const double y : {-1.0, 1.0}) {
+                const Vec3 centre(x * (20 - c.corner), y * (30 - c.corner), -c.grip - 1);
+                const Vec3 from(std::min(centre.x(), x * 21), std::min(centre.y(), y * 31),
+                                centre.z());
+                const cad::Model corner =
+                    cad::subtracted(cad::boxSolid(from, {c.corner + 1, c.corner + 1, 30}),
+                                    cad::cylinderSolid(centre, Vec3::UnitZ(), c.corner, 30));
+                part = cad::subtracted(part, corner);
+            }
+        }
+        part =
+            cad::subtracted(part, cad::boxSolid({-21, -31, -c.grip - 1}, {c.shoulder + 1, 62, 4}));
+        for (const double clearance : c.clearances) {
+            CAPTURE(c.corner, c.shoulder, c.grip, clearance);
+            const auto jaws = cut(between(part, kGap), kGap, clearance);
+            // The pocket seen from above, and the shoulder's strip of it along the wall.
+            const double round = c.corner + clearance;
+            const double pocket = (18.5 + clearance) * (60 + 2 * clearance) -
+                                  (2 - std::numbers::pi / 2) * round * round;
+            double strip = 0.0;
+            for (int i = 0; i < 1000; ++i) {
+                const double in = std::max(round - (i + 0.5) / 1000 * c.shoulder, 0.0);
+                strip += (60 + 2 * clearance - 2 * (round - std::sqrt(round * round - in * in))) *
+                         c.shoulder / 1000;
+            }
+            for (std::size_t j = 0; j < 2; ++j) {
+                INFO("jaw " << j);
+                double deep = 0.0;
+                double ledge = 0.0;
+                for (const cad::PlanarFace& f : cad::findPlanarFaces(jaws[j])) {
+                    if (f.facingUp && f.height < -1e-6) {
+                        INFO("floor at " << f.height);
+                        const bool isDeep = std::abs(f.height + c.grip) < 1e-6;
+                        CHECK((isDeep || std::abs(f.height + c.grip - 3) < 1e-6));
+                        (isDeep ? deep : ledge) += f.area;
+                    }
+                }
+                CHECK(std::abs(ledge - (j == 0 ? strip : 0.0)) < 0.2);
+                CHECK(std::abs(deep + ledge - pocket) < 0.2);
+                const double side = j == 0 ? -1.0 : 1.0;
+                // Held, off the walls by a hair.
+                CHECK(overlap(part, moved(jaws[j], {side * (0.005 - clearance), 0, 0})) < 0.5);
+            }
+        }
+    }
+}
+
+TEST_CASE("a jaw hollow under its pocket is not taken for one cut too deep",
+          "[document][softjaws]") {
+    // A slot along the jaw under the pocket's floor, its ceiling at -4 and past `step` at -3. The
+    // floor is looked at right on the step, the middle of the pocket.
+    const double step = GENERATE(-10.25, -10.75);
+    SoftJawBlanks in = between(cad::boxSolid({-20, -30, -6}, {40, 60, 20}), 3);
+    const double y = -in.blanks[0].info().bounds.max.y() - 10;
+    for (const double wide : {8.0, 0.0}) {
+        const cad::Model slot =
+            cad::boxSolid({step - wide, y, -20}, {wide + 4, -2 * y, wide > 0 ? 16.0 : 17.0});
+        in.blanks[0] = cad::subtracted(in.blanks[0], slot);
+    }
+    const auto jaws = cut(in, 3);
+    // The pocket, less what the slot had taken of it.
+    CHECK(std::abs(in.blanks[0].info().volume - jaws[0].info().volume -
+                   60 * (18.5 * 6 - 12 * 2 - 4 * 1)) < 0.01);
+}
+
 TEST_CASE("corner relief lets the cutter's edge reach the corner", "[document][softjaws]") {
     // A plain block's corner at (20, 30): the pocket holds a 6 mm cutter that touches its tip.
     const cad::Model block = cad::boxSolid({-20, -30, -6}, {40, 60, 20});

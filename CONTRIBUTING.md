@@ -73,7 +73,7 @@ vendor's feature or product.
   than inventing a number. Derived values are shown in the editors. Post processors are exempt:
   they may change anything in the output for their machine ([docs/user/posts](docs/user/posts/README.md)).
 - Libraries must respect the layering in [cmake/ModuleGraph.cmake](cmake/ModuleGraph.cmake).
-  OpenCASCADE is used only in `libs/cad`, and Qt only in `apps/opencam-gui`.
+  OpenCASCADE is used only in `libs/cad`, and Qt only in `apps/oxcam-gui`.
 - Long-running kernels take an `ocam::CancelToken&` and an `ocam::ProgressSink&`, and keep
   no global mutable state.
 - **No test code in the shipped programs** ([ADR-0009](docs/adr/0009-no-test-code-in-release-binaries.md)).
@@ -107,7 +107,7 @@ ctest --preset <preset> -j <number of CPU threads>
 ```
 
 Each process running tests is capped at 8 GB (`OCAM_TEST_MEMORY_CAP_GB` in
-[cmake/OpenCAMHelpers.cmake](cmake/OpenCAMHelpers.cmake)), so a runaway test fails instead of
+[cmake/OxCAMHelpers.cmake](cmake/OxCAMHelpers.cmake)), so a runaway test fails instead of
 taking the machine with it. Set `OCAM_MEMORY_CAP_GB` in the environment to change it for one run;
 0 means no cap. The test programs compile the cap in (`tests/support/MemoryCap.cpp`). The
 shipped programs never do (ADR-0009): their tests run them through the `oxcam-capped-run`

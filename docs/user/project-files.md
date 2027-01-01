@@ -52,6 +52,11 @@ changes, **New Project**, **Open Project**, **Open Recent**, the start hub's but
 the window ask **Save changes to** the project, with **Save**, **Discard** and **Cancel**.
 **Cancel** goes back to the project. If the save fails, the project stays open.
 
+Changes to a sketch or a
+[placement on the machine](setups.md#placing-the-work-on-the-machine) you have not finished count
+too: **Save** finishes it and saves it with the project, **Discard** drops them, and **Cancel**
+leaves it open as it was.
+
 ### When a project does not open
 
 **Open failed** shows "Could not open" with the file's name and the reason. The file is not an
@@ -60,9 +65,9 @@ newer version of OxCAM saved it.
 
 ## Projects from other versions
 
-`project.json` carries a format version. This version of OxCAM writes format version 4.
+`project.json` carries a format version. This version of OxCAM writes format version 15.
 
-An older project (format version 1, 2 or 3) is brought up to date as it is opened. The file on
+An older project (format version 1 to 14) is brought up to date as it is opened. The file on
 disk changes only when you save. Once saved, the project is in the current format, and an older
 OxCAM that does not know that format refuses it.
 
@@ -114,7 +119,9 @@ When a file cannot be read, **Import failed** gives the reason. See
 [A STEP file does not import](troubleshooting.md#a-step-file-does-not-import).
 
 Right-click a model in the project tree for **Add Setup for This Model**, **Rename** and
-**Remove**. **Remove** asks first: setups and operations that use the model lose it too.
+**Remove**. **Remove** asks first: setups and operations that use the model lose it too. OxCAM refuses
+to remove a model while the stock of a setup is sized from it or is that model. Change the setup's
+stock, or delete the setup, and then remove the model.
 
 ### The model's page
 
@@ -163,7 +170,7 @@ The libraries are in OxCAM's data folder:
 
 | System | Data folder |
 | --- | --- |
-| Windows | `%APPDATA%\OxCAM\OxCAM` |
+| Windows | `C:\Users\<your name>\OxCAM` |
 | Linux | `~/.local/share/OxCAM/OxCAM` |
 | macOS | `~/Library/Application Support/OxCAM/OxCAM` |
 
@@ -191,8 +198,13 @@ The caches are in OxCAM's cache folder. Both are safe to delete; OxCAM makes the
 | `step-meshes` | Meshes made from STEP parts, so machines and workholding load faster. |
 
 Preferences, the recent projects, your keyboard shortcuts and the list of tool libraries are in
-the system's settings store: the registry key `HKEY_CURRENT_USER\Software\OxCAM\OxCAM` on
-Windows, the file `~/.config/OxCAM/OxCAM.conf` on Linux.
+the file `OxCAM.ini` in the data folder on Windows, and in `~/.config/OxCAM/OxCAM.conf` on Linux.
+
+Before 0.6.0 OxCAM kept them elsewhere on Windows: the libraries in `%APPDATA%\OxCAM\OxCAM` and the
+settings in the registry. The first start of a newer version copies them to the data folder. The old
+ones stay as they are, and after a successful copy OxCAM no longer uses them. If you had a folder of
+your own called `OxCAM` in the same place, OxCAM leaves it alone and its data folder is
+`C:\Users\<your name>\OxCAM files\OxCAM`.
 
 OxCAM was called OpenCAM before. The first time OxCAM starts with no settings of its own, it
 copies OpenCAM's settings, and the files of OpenCAM's data folder that it does not have yet.

@@ -3,7 +3,7 @@
 - **Status:** implemented (#200: declaration, one provider, setup-order generation in the GUI);
   the dispatch table is staged for a later change
 - **Module:** libs/strategies (`StrategyInfo`, rest parameters), libs/document (`Generate`),
-  apps/opencam-gui (job queue, operation states)
+  apps/oxcam-gui (job queue, operation states)
 - **Patent gate:** low; ordering work by its dependencies is generic
 - **Author(s):** OxCAM contributors
 

@@ -14,6 +14,7 @@
 #include <ocam/cad/SubShape.hpp>
 #include <ocam/document/Document.hpp>
 #include <ocam/document/Sketch.hpp>
+#include <ocam/document/SoftJaws.hpp>
 #include <ocam/document/Workholding.hpp>
 #include <ocam/foundation/Json.hpp>
 #include <ocam/foundation/Math.hpp>
@@ -186,6 +187,8 @@ public:
     bool showsAsStock(const Uuid& id) const;
     /// Whether a shown model is drawn now (not hidden, as hidden stock is: View > Show Stock).
     bool drawsModel(const Uuid& id) const;
+    /// How many floors a model is drawn with as a vise's jaw; -1 when it is not drawn as one.
+    int jawFloors(const Uuid& id) const;
     /// Whether the stock overlay (a box, cylinder or hex stock) is drawn now.
     bool drawsStockOverlay() const;
     /// Whether it is drawn as its outline only (no fill), as while a pick waits with View > Stock
@@ -306,6 +309,19 @@ public:
 
 private:
     MainWindow& w_;
+};
+
+/// Makes this process look like the Microsoft Store's copy, while it lives.
+class UpdateCheckProbe {
+public:
+    explicit UpdateCheckProbe(const QString& storePage)
+        : before_(std::exchange(UpdateCheck::storePageOfThisCopy(), storePage)) {}
+    ~UpdateCheckProbe() { UpdateCheck::storePageOfThisCopy() = before_; }
+    UpdateCheckProbe(const UpdateCheckProbe&) = delete;
+    UpdateCheckProbe& operator=(const UpdateCheckProbe&) = delete;
+
+private:
+    QString before_;
 };
 
 /// The sketch mode, driven in sketch coordinates as the canvas passes the mouse on.
@@ -570,6 +586,18 @@ public:
     QString problemText() const;
     /// The dialog with its 3D view drawn in.
     QImage snapshot();
+    /// Its 3D view.
+    OcctView& preview();
+    /// The face shown as the soft jaw stop that was refused.
+    std::optional<int> refusedStop() const;
+    /// The soft jaws' reliefs, once they are found.
+    const std::vector<document::SoftJawReliefRow>& reliefs() const;
+    /// The list after `edit`, with `rows` found just before it and the mouse button down.
+    std::vector<document::SoftJawReliefRow>
+    reliefsAfterEdit(const std::vector<document::SoftJawReliefRow>& rows,
+                     const std::function<void()>& edit);
+    /// Presses a row's x; false when it has none.
+    bool removeRelief(int row);
 
 private:
     WorkholdingSetupDialog& d_;

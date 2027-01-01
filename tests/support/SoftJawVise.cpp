@@ -166,6 +166,19 @@ cad::Model softJawLever() {
     return cad::subtracted(cad::subtracted(lever, boss(x1, 8)), boss(x2, 4));
 }
 
+cad::Model softJawNotchedLever(double side) {
+    const Vec3 inside(-28.0 - 4.6, side * 11.6, -1);
+    const Vec3 corner(-28.0 - 7.6, side * 16.3, -1); // of the boss
+    const Vec3 end(-28.0 - 17.6, side * 3.3, -1);
+    const Vec3 up = inside + 4.0 * (corner - inside);
+    const Vec3 out = inside + 3.0 * (end - inside);
+    std::vector<Vec3> notch{inside, up, up + out - inside, out};
+    if (side > 0) {
+        std::ranges::reverse(notch);
+    }
+    return cad::subtracted(softJawLever(), cad::prismSolid(notch, {0, 0, 30}));
+}
+
 ImportedModel imported(const std::string& name, const cad::Model& model) {
     ImportedModel m;
     m.name = name;

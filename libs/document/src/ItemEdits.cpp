@@ -21,6 +21,7 @@
 #include "ocam/document/ProjectIo.hpp"
 #include "ocam/document/Sketch.hpp"
 #include "ocam/document/Snippets.hpp"
+#include "ocam/document/SoftJaws.hpp"
 #include "ocam/document/Workholding.hpp"
 
 #include <ocam/cad/Features.hpp>
@@ -39,6 +40,7 @@
 #include <map>
 #include <string>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 namespace ocam::document::commands::edits {
@@ -964,6 +966,199 @@ Json setupWorkholding(Document& doc, const Json& args) {
         }
         DocumentEditor::modify(doc, "Set up workholding",
                                [&](Project& p) { removeUnusedWorkholdings(p); });
+    }
+    if (args.contains("stops")) {
+        const Setup& now = *doc.project().findSetup(setupId);
+        if (!now.workholding || !now.workholding->softJaws) {
+            refuse(command, "/stops", "the setup's vise has no soft jaws of its own to cut");
+        }
+        const std::vector<SoftJawStop>& had = now.workholding->softJaws->stops;
+        const std::vector<ShapeRef> stops =
+            geometryRefs(doc, args.at("stops"), command, "/stops", {had.begin(), had.end()});
+        for (std::size_t i = 0; i < stops.size(); ++i) {
+            if (stops[i].type != cad::SubShapeType::Face || stops[i].modelId != now.modelId) {
+                refuse(command, fmt::format("/stops/{}", i),
+                       "a stop is a face of the setup's part");
+            }
+        }
+        DocumentEditor::modify(doc, "Set up workholding", [&](Project& p) {
+            std::vector<SoftJawStop>& set = p.findSetup(setupId)->workholding->softJaws->stops;
+            const std::vector<SoftJawStop> before = std::exchange(set, {});
+            for (const ShapeRef& r : stops) {
+                const auto same = std::ranges::find_if(
+                    before, [&](const SoftJawStop& b) { return b.sameShape(r); });
+                set.push_back({r, same != before.end() && same->keepSolid});
+            }
+        });
+    }
+    if (args.contains("keep_solid")) {
+        const Setup& now = *doc.project().findSetup(setupId);
+        if (!now.workholding || !now.workholding->softJaws) {
+            refuse(command, "/keep_solid", "the setup's vise has no soft jaws of its own to cut");
+        }
+        const std::vector<SoftJawStop>& stops = now.workholding->softJaws->stops;
+        const std::vector<ShapeRef> solid = geometryRefs(
+            doc, args.at("keep_solid"), command, "/keep_solid", {stops.begin(), stops.end()});
+        for (std::size_t i = 0; i < solid.size(); ++i) {
+            if (solid[i].type != cad::SubShapeType::Face || solid[i].modelId != now.modelId) {
+                refuse(command, fmt::format("/keep_solid/{}", i),
+                       "the jaw stays solid at a face of the setup's part");
+            }
+        }
+        DocumentEditor::modify(doc, "Set up workholding", [&](Project& p) {
+            SoftJaws& set = *p.findSetup(setupId)->workholding->softJaws;
+            set.solid = solid;
+            for (SoftJawStop& s : set.stops) {
+                s.keepSolid =
+                    std::erase_if(set.solid, [&](const ShapeRef& r) { return s.sameShape(r); }) > 0;
+            }
+        });
+    }
+    if (args.contains("reliefs")) {
+        const Setup& now = *doc.project().findSetup(setupId);
+        if (!now.workholding || !now.workholding->softJaws) {
+            refuse(command, "/reliefs", "the setup's vise has no soft jaws of its own to cut");
+        }
+        std::vector<ShapeRef> kept;
+        for (const SoftJawRelief& r : now.workholding->softJaws->reliefs) {
+            kept.push_back(r);
+            if (r.into) {
+                kept.push_back(*r.into);
+            }
+        }
+        std::vector<SoftJawRelief> reliefs;
+        const Json& list = args.at("reliefs");
+        for (std::size_t i = 0; i < list.size(); ++i) {
+            const std::string at = fmt::format("/reliefs/{}", i);
+            for (const auto& [key, value] : list[i].items()) {
+                if (key != "corner" && key != "size" && key != "into") {
+                    refuse(command, at + "/" + key, "a relief has corner, size and into");
+                }
+            }
+            if (!list[i].contains("corner") || !list[i].contains("size")) {
+                refuse(command, at, "a relief needs its corner and its size");
+            }
+            if (!list[i].at("size").is_number() || !(list[i].at("size").get<double>() >= 0.0)) {
+                refuse(command, at + "/size", "the cutter diameter in mm, 0 or more");
+            }
+            SoftJawRelief r{geometryRefs(doc, Json::array({list[i].at("corner")}), command,
+                                         at + "/corner", kept)
+                                .front(),
+                            list[i].at("size").get<double>(),
+                            {}};
+            if (r.type == cad::SubShapeType::Vertex || r.modelId != now.modelId) {
+                refuse(command, at + "/corner",
+                       "an upright edge or round face of the setup's part");
+            }
+            bool isPoint = false;
+            try {
+                isPoint =
+                    softJawReliefAt(doc, now, SoftJawReliefRow::Kind::Corner, r.type, r.index, {})
+                        .point;
+            } catch (const Error&) {
+                // Generating says so.
+            }
+            // Beside a point it is cleared at, the jaw may have a corner.
+            const auto isBeside = [&] {
+                const auto rows = softJawReliefs(doc, now, CancelToken());
+                return std::ranges::any_of(rows, [&](const SoftJawReliefRow& row) {
+                    return row.kind == SoftJawReliefRow::Kind::Corner && row.type == r.type &&
+                           row.index == r.index && row.jaw && !row.point;
+                });
+            };
+            if (list[i].contains("into") && isPoint && !isBeside()) {
+                refuse(command, at + "/into", "the jaw has a point there, which is cut off");
+            }
+            if (list[i].contains("into")) {
+                r.into = geometryRefs(doc, Json::array({list[i].at("into")}), command, at + "/into",
+                                      kept)
+                             .front();
+                const cad::Model& part = *doc.model(*now.modelId);
+                const std::vector<int> edges = r.type == cad::SubShapeType::Edge
+                                                   ? std::vector<int>{r.index}
+                                                   : cad::faceEdges(part, r.index);
+                if (r.into->type != cad::SubShapeType::Face || r.into->modelId != now.modelId ||
+                    std::ranges::none_of(edges, [&](int e) {
+                        const auto beside = cad::facesAround(part, cad::SubShapeType::Edge, e);
+                        return (r.type == cad::SubShapeType::Edge || r.into->index != r.index) &&
+                               std::ranges::find(beside, r.into->index) != beside.end();
+                    })) {
+                    refuse(command, at + "/into", "one of the faces that meet at the corner");
+                }
+            }
+            reliefs.push_back(std::move(r));
+        }
+        DocumentEditor::modify(doc, "Set up workholding", [&](Project& p) {
+            p.findSetup(setupId)->workholding->softJaws->reliefs = reliefs;
+        });
+    }
+    if (args.contains("walls")) {
+        const Setup& now = *doc.project().findSetup(setupId);
+        if (!now.workholding || !now.workholding->softJaws) {
+            refuse(command, "/walls", "the setup's vise has no soft jaws of its own to cut");
+        }
+        const std::vector<SoftJawWall>& had = now.workholding->softJaws->walls;
+        std::vector<SoftJawWall> walls;
+        const Json& list = args.at("walls");
+        for (std::size_t i = 0; i < list.size(); ++i) {
+            const std::string at = fmt::format("/walls/{}", i);
+            for (const auto& [key, value] : list[i].items()) {
+                if (key == "face" || key == "start") {
+                    continue;
+                }
+                if (key != "depth" && key != "from" && key != "to") {
+                    refuse(command, at + "/" + key,
+                           "a wall relief has face, depth, from, to and start");
+                }
+                if (!value.is_number() || !(value.get<double>() >= 0.0)) {
+                    refuse(command, at + "/" + key, "a length in mm, 0 or more");
+                }
+            }
+            if (!list[i].contains("face") || !list[i].contains("depth")) {
+                refuse(command, at, "a wall relief needs its face and its depth");
+            }
+            SoftJawWall w{geometryRefs(doc, Json::array({list[i].at("face")}), command,
+                                       at + "/face", {had.begin(), had.end()})
+                              .front(),
+                          list[i].at("depth").get<double>(),
+                          list[i].value("from", 0.0),
+                          {},
+                          Vec3::Zero()};
+            if (list[i].contains("to")) {
+                w.to = list[i].at("to").get<double>();
+            }
+            if (w.type != cad::SubShapeType::Face || w.modelId != now.modelId) {
+                refuse(command, at + "/face", "an upright face of the setup's part");
+            }
+            if (std::ranges::any_of(walls, [&](const ShapeRef& o) { return o.sameShape(w); })) {
+                refuse(command, at + "/face", "a face has one wall relief");
+            }
+            Vec3 start(-1e6, -1e3, -1.0); // of a face all the way round: its lowest X
+            const bool hasStart = list[i].contains("start");
+            if (hasStart) {
+                const Json& given = list[i].at("start");
+                if (!given.is_array() || given.size() != 3 ||
+                    !std::ranges::all_of(given, [](const Json& v) { return v.is_number(); })) {
+                    refuse(command, at + "/start", "[x, y, z] in mm");
+                }
+                start =
+                    Vec3(given[0].get<double>(), given[1].get<double>(), given[2].get<double>());
+            }
+            try {
+                const SoftJawReliefRow wall =
+                    softJawReliefAt(doc, now, SoftJawReliefRow::Kind::Wall, w.type, w.index, start);
+                // Without a start, the end with the lower X, then Y, then Z.
+                const Vec3 on = wall.end - wall.start;
+                const int k = std::abs(on.x()) > 1e-6 ? 0 : std::abs(on.y()) > 1e-6 ? 1 : 2;
+                w.start = !hasStart && on[k] < -1e-6 ? wall.end : wall.start;
+            } catch (const Error& e) {
+                refuse(command, at + "/face", e.what());
+            }
+            walls.push_back(std::move(w));
+        }
+        DocumentEditor::modify(doc, "Set up workholding", [&](Project& p) {
+            p.findSetup(setupId)->workholding->softJaws->walls = walls;
+        });
     }
     return queries::setupGet(doc, Json{{"setup", setupId.toString()}});
 }

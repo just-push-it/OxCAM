@@ -251,7 +251,8 @@ To hide and show the selected model with a key, give **Show or Hide Model** one 
 
 **View > Show Stock** (++ctrl+shift+k++) shows the setup's stock. Off, no stock is drawn, and
 clicks reach the part inside a stock model. Hidden stock is still used to generate toolpaths and
-to simulate.
+to simulate. In a mill setup whose vise holds stock **From earlier setup**, the stock shows as the
+earlier setups left it.
 
 **View > In-Process Stock** (++ctrl+shift+p++) shows, in place of the initial stock, the stock as
 the selected operation leaves it, simulating the operations before it as needed. The project tree
@@ -470,7 +471,7 @@ See also [The Libraries menu](#the-libraries-menu).
 | **Start Hub** | Opens [the start hub](#the-start-hub). |
 | **Documentation** | Opens this documentation in the browser, for the version you have. |
 | **Report a Bug...** | See [Reporting a bug](#reporting-a-bug). |
-| **Check for Updates...** | Asks GitHub whether a newer release of OxCAM is out. See [The update check](preferences.md#the-update-check). |
+| **Check for Updates...** | Asks GitHub whether a newer release of OxCAM is out. In the OxCAM from the Microsoft Store it opens OxCAM's page there. See [The update check](preferences.md#the-update-check). |
 | **About OxCAM** | Shows the version and the licence. |
 
 #### Reporting a bug

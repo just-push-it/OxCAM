@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 # Help > Report a Bug opens this form with the fields version, system, machine and post filled in
-# by their ids (apps/opencam-gui/BugReportDialog.cpp).
+# by their ids (apps/oxcam-gui/BugReportDialog.cpp).
 name: Bug report
 description: Something in OxCAM does not work as it should
 labels: [bug]

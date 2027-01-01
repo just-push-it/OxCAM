@@ -4,10 +4,19 @@ What changed in each release. The start hub shows the section of the version tha
 the GitHub release takes its notes from it, so every release needs its section before it is tagged
 (README.md, Releasing). Collect changes under "Unreleased" as they land.
 
-## Unreleased
+## 0.6.0
 
 ### Toolpath Changes
 
+- **Stock to leave on a lathe has two values: Stock to leave (Ø) and Stock to leave (Z)** (#605), in
+  Rough, Finish, Groove and Bore soft jaws. The first is on the diameter: 0.6 leaves a 20 mm shaft at
+  20.6 mm. The second is along Z, for faces and shoulders. The whole profile moves by the two, as with U
+  and W on a G71, so with 1.0 and 0.1 a 45° taper ends up 1.2 mm bigger in diameter. Saved projects and
+  operation defaults get the same amounts, with the diameter's doubled (0.3 becomes 0.6 and 0.3), formulas
+  included. Diameters and faces cut as before. Tapers, radii and corners cut a little differently, because
+  the allowance used to be measured square to the surface; they change when you regenerate them. A script
+  that sets `stock_to_leave` on one of these operations has to set `stock_to_leave_x` and
+  `stock_to_leave_z`. **Face** keeps its one value, along Z
 - **One 2D pocket cuts pockets of different depths** (#510). Pick all their floors and each pocket
   is cut to its own floor, one after another. It refused floors at different heights, so every
   depth needed an operation of its own. A stepped pocket is cleared over its whole opening down to
@@ -53,25 +62,24 @@ the GitHub release takes its notes from it, so every release needs its section b
   through a part with a bore, and inside roughing took passes down the outside of the part. Projects
   with Past back end at 0 cut as before
 - **2D contours with G41/G42 turn the compensation off on the way out, and have the vertical lead
-  arcs** (#538): Wear, Inverse wear and In control, with a Lead line length.
-    - G40 is now on the straight lead-out line, in saved projects too. It used to go with the
-      retract, and the control takes a G40 there in its own way: a Haas shifts the tool sideways with
-      the next X or Y move, a Fanuc can do it during the retract. A MASSO post you customized
-      yourself has to take `compensation_off` before the lead-out line
-    - New contours come down and go up on the same vertical arcs as In computer, half the tool's
-      diameter by default. Saved contours keep none: their Vertical lead-in and lead-out radius
-      show 0
-    - With In control, G40 stays on the retract where taking the offset off along the lead-out line
-      would cut an island or another wall, with a warning. The MASSO post refuses such a contour:
-      it used to put G40 on that line all the same
-    - With In control, Lead radius shows the radius that is used: 0.55 × the tool's diameter by
-      default. It always was at least that, whatever the field said. Any radius larger than the
-      tool's is now used as set, and one that is not is refused. Saved projects open with the
-      radius they were cut with, except where it is a formula: that stays as written
-    - With Lead radius 0, Wear and Inverse wear keep the Lead line length you set, saved projects
-      too, once their toolpaths are regenerated. It was left out
-    - Rest machining after an In control contour can change a little: the simulated tool now moves
-      back by its radius along the lead-out line, as on the machine, so the stock left there differs
+  arcs** (#538): Wear, Inverse wear and In control, with a Lead line length. G40 is now on the straight
+  lead-out line, in saved projects too. It used to go with the retract, and the control takes a G40 there
+  in its own way: a Haas shifts the tool sideways with the next X or Y move, a Fanuc can do it during the
+  retract. A MASSO post you customized yourself has to take `compensation_off` before the lead-out line
+- **New 2D contours with G41/G42 come down and go up on the same vertical arcs as In computer** (#538),
+  half the tool's diameter by default. Saved contours keep none: their Vertical lead-in and lead-out
+  radius show 0
+- **With In control, a 2D contour's G40 stays on the retract** (#538) where taking the offset off along
+  the lead-out line would cut an island or another wall, with a warning. The MASSO post refuses such a
+  contour: it used to put G40 on that line all the same
+- **With In control, a 2D contour's Lead radius shows the radius that is used** (#538): 0.55 × the tool's
+  diameter by default. It always was at least that, whatever the field said. Any radius larger than the
+  tool's is now used as set, and one that is not is refused. Saved projects open with the radius they
+  were cut with, except where it is a formula: that stays as written
+- **With Lead radius 0, 2D contours in Wear and Inverse wear keep the Lead line length you set** (#538),
+  saved projects too, once their toolpaths are regenerated. It was left out
+- **Rest machining after an In control 2D contour can change a little** (#538): the simulated tool now
+  moves back by its radius along the lead-out line, as on the machine, so the stock left there differs
 - **A 2D contour warns when it makes a lead smaller** (#538) than you set, because it would gouge the
   part. It used to do so silently. The toolpath does not change
 - **Vertical leads along X or Y are one G2 or G3** (#547), where a wall a hair off square had them written
@@ -83,6 +91,14 @@ the GitHub release takes its notes from it, so every release needs its section b
   choose another start point or a smaller tool. Contours that were clear do not change
 - **With In computer, a large vertical lead no longer cuts a thin island under it** (#545). It is made
   smaller until it is clear, or left out, with the usual warning
+- **A vise in a second setup closes on what the first setup left** (#615). It closed on the block the
+  first setup started with, so its jaws were off the part by whatever had been machined away, and
+  collision checks and Avoid / trim used them there. Parallels now sit under the part too. With
+  **Jaw position** at **Manual** the opening stays as typed, with the first jaw against the part. The
+  3D view shows the stock of such a setup as the first setup left it, not as the first block. In
+  saved projects with such a setup the vise moves, and toolpaths that keep clear of it change once
+  they are regenerated. A WCS origin measured on that vise, or on a lathe's chuck holding what an
+  earlier setup left, now also follows when a formula or a pattern changes the earlier setup's cuts
 
 ### Turning
 
@@ -97,12 +113,71 @@ the GitHub release takes its notes from it, so every release needs its section b
   **Grooving starts from the whole stock again**, so on a part that is already turned it feeds in from
   the bar's diameter. Set **Stock** to **Remaining stock** to start each plunge just off the turned
   diameter, as 0.5 did
-- **Fixed: roughing with passes across Z could rapid through the part** (#449). After its last pass the
-  tool went straight to the start of the profile pass, through any shoulder between them. It now goes
-  back in front of the part first
+- **Turning Finish has a Spring pass** (#607). It runs the whole finish a second time at the same points,
+  feed and speed, for what deflection left. It is off by default, and finishes without it cut as before
 - **A warning where the tool rapids through stock that is left** (#449). Roughing, finishing, inside
   grooves and threads say so when a bar still sticks out in front of the part where they come in, or a
   bore is narrower than the **Clearance**. The moves are the same as before
+- **Fixed: roughing a blind bore could rapid through the cone at its bottom** (#642). After the last pass
+  (**Profile pass**) the bar went out to the **Clearance** at full depth. Where it ends closer to the
+  centre than that, it now backs straight out along Z first
+- **Fixed: a boring bar rapided through the bar left behind the part** (#629). After the last pass of a
+  bore's finish, or of roughing with **Profile pass**, it now feeds toward the centre at the lead feed,
+  clear of the drilled hole's edge, and rapids out from there
+- **Fixed: a finish rapided across the bottom of a blind bore** (#633) with 0.05 mm or less left there. It
+  now feeds along a flat bottom to the centre, also when nothing is left on it, and down a chamfer or taper
+  at the bottom that is already to size
+- **Fixed: roughing with passes across Z could rapid through the part** (#449). After its last pass the
+  tool went straight to the start of the profile pass, through any shoulder between them. It now goes
+  back in front of the part first
+- **Fixed: roughing's last pass on a lathe often stopped right after it started** (#622), depending on the
+  diameter. The profile pass then took a full depth of cut along the whole length, or, with **Profile pass**
+  off, the layer stayed on the part. It now runs its full length, outside, in bores and across Z
+- **Fixed: a turning finish dived into the bar behind the part with Past back end above 0** (#621). It
+  followed the part's back face down as steeply as the insert allows. It now goes straight on at the back
+  end's diameter, and so does roughing's profile pass, outside, in bores and with a **Z back** behind the
+  part. Behind a chamfer or a round it first goes on down until the nose is clear of the rear edge
+- **Fixed: a turning finish or rough down to a drill point cut too deep at the centre** (#611). On a 118°
+  point with **Stock to leave** 0, a finish went 0.1 to 0.4 mm into the cone. The cut now ends where the
+  nose touches both sides of it, with the nose on centre, and leaves a small tip at the very bottom. A
+  bore with a flat bottom wide enough for the nose cuts as before
+- **Fixed: a hole drilled across into a bore made the bore's passes step in and out** (#626). The finish of a
+  20 mm bore with an 8 mm cross hole was 229 lines instead of 23, and up to 0.004 mm small in diameter at
+  the hole. A roughing pass could stop at the hole and leave the bore behind it for the next pass. A
+  straight bore is now cut as it is without the hole. A tapered bore keeps the small steps
+- **Fixed: face grooving cut the point off a ring in the groove's floor** (#623). Each plunge now stops
+  at the highest point under the insert, so the ring keeps its full height. More stock stays beside it,
+  where the square insert doesn't reach
+- **Fixed: a turning finish set to In computer did not go under size by more than the nose radius** (#600).
+  With a 0.4 mm nose and a **Stock to leave** of -1 mm it stopped at -0.4 mm, without a warning. It now
+  cuts the value you set. The simulation of an In control finish shows it too
+- **Fixed: a turning finish with a negative Stock to leave (Z) cut the front edge to the wrong size** (#619).
+  The edge came out up to a nose radius too small per side, or In control sometimes too big. The pass
+  now runs in at the first diameter from the part's own front, and the **Feed** is measured from there.
+  A **Z front** set at the part's front is no longer refused for the stock there
+- **Fixed: a turning finish set to In control could cut into the part where the nose does not fit**
+  (#585, #606), such as a fillet or a groove tighter than the nose. The program now runs a round a little
+  larger than the nose there. With a 0.8 mm nose that leaves up to about 0.12 mm more than **In
+  computer** does, which the simulation does not show. In control also uses a negative **Stock to leave**
+  now, where it cut to size
+- **Fixed: a turning finish set to In control could cut into a shoulder close to Z front** (#577), nearer
+  than the nose radius. With **Z front** set, the pass now starts in front of it, by one nose radius where
+  the part leaves room, and cuts the strip it used to leave there. Away from the chuck, the same goes for
+  **Z back**
+- **Fixed: a turning finish set to In control could cut into the part at its end** (#586). It happened
+  when the lead-out to the **Feed** diameter is shorter than the nose radius, or the last move is, as
+  with an **Outer limit** just above a diameter. `G40` is now on the lead-out there, which still ends
+  at the **Feed** you set. Operations after such a finish can change by a few hundredths of a millimeter
+- **Fixed: a turning finish set to In control cut into a taper or chamfer behind a tiny straight bit** (#625).
+  With 0.005 to 0.02 mm of straight diameter at the front edge, the nose was pushed into the taper behind
+  it: 0.02 mm per side at 20° with a 0.4 mm nose, more with steeper ones and bigger noses. The pass now
+  starts with the nose against the edge and the taper at once. Tapers and chamfers that start at the
+  edge cut as before
+- **Fixed: a finish In control could cut into a part with a pointed end** (#636), or run on past **Past
+  back end**. It depended on the exact sizes and could happen toward or away from the chuck
+- **Fixed: the simulation did not show the ramp a turning finish set to In control leaves at the back end**
+  (#576), with **Past back end** under the nose radius and no **Z back**. The finish itself does not change
+  for this. Later operations now find the ramp in the remaining stock, so some of them cut differently
 
 ### Stock
 
@@ -122,6 +197,10 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### Installing
 
+- **OxCAM for macOS is an app in a disk image** (#590): open the `.dmg`, drag OxCAM to Applications and
+  start it like any other app. It is signed and Apple has checked it, so macOS no longer blocks it.
+  Double-clicking a `.ocam` or `.ocamtools` file opens it in OxCAM. The `.tar.gz` stays, with its
+  programs signed too. Opening a project or importing a STEP file no longer crashes OxCAM on a Mac
 - **OxCAM for Windows has an installer** (#384). It puts OxCAM in Program Files and the Start menu,
   and a double-click on a project (`.ocam`) or a tool library (`.ocamtools`) opens it in OxCAM.
   Run a newer version's installer to update. Updating and uninstalling leave your projects, settings
@@ -129,6 +208,10 @@ the GitHub release takes its notes from it, so every release needs its section b
   publisher. The ZIP stays available
 - **Every release has a `SHA256SUMS` file** (#384) with the hash of each download, to check a file
   against
+- **On Windows your settings and libraries are now in `C:\Users\<your name>\OxCAM`** (#588), where you
+  can find and back them up. The first start copies them from the registry and `%APPDATA%\OxCAM`. The
+  old ones stay as they are, and an older OxCAM keeps using them. If you had a folder called
+  `OxCAM` there already, OxCAM leaves it alone and uses `C:\Users\<your name>\OxCAM files\OxCAM`
 
 ### Simulation
 
@@ -138,14 +221,19 @@ the GitHub release takes its notes from it, so every release needs its section b
   so a lead-in that would gouge on the machine still shows as a gouge. The toolpath and the G-code
   are the same. Rest machining after such a contour, and a later setup's stock, start from the
   correct stock, so their toolpaths can change
+- **Fixed: on a lathe part, the deepest gouge could show far too small** (#652). Where a cut took the corner
+  off a shoulder, **Gouges** said 0.020 mm for a cut 0.28 mm deep. **Stock left** had the same fault: a groove
+  still full of stock showed as 0.020 mm thick. Both are now measured everywhere in the cut or the stock left,
+  not only at its corners. The volumes and the marks were right, and toolpaths are the same
 
 ### 2D contour
 
-- **Compensation has two more choices: Wear and Inverse wear** (#529). Both post the same tool
-  centre path as In computer with G41/G42 on it, so D on the control holds only the tool's wear and
-  you can bring a wall to size at the machine. Inverse wear swaps G41 and G42, for shops that enter
-  wear with the opposite sign. Like In control, they need a Lead line length. In computer is still the default and existing projects keep their setting. Posting warns
-  when one tool number is used with two choices that need different offsets at the control
+- **Compensation has two more choices: Wear and Inverse wear** (#529). Both post the same tool centre
+  path as In computer with G41/G42 on it, so D on the control holds only the tool's wear and you can
+  bring a wall to size at the machine. Inverse wear swaps G41 and G42, for shops that enter wear with the
+  opposite sign. Like In control, they need a Lead line length. In computer is still the default and
+  existing projects keep their setting. Posting warns when one tool number is used with two choices that
+  need different offsets at the control
 
 ### Operations
 
@@ -176,16 +264,37 @@ the GitHub release takes its notes from it, so every release needs its section b
   and the setup sheet shows both next to the grip depth. Projects and workholdings saved by this
   version do not open in earlier ones
 - **Soft jaws for a vise, cut to your part** (#558). In the Workholding Library, tick **Soft jaws** on a
-  vise whose jaws are the uncut blanks: models of their own, or solids in the vise's bodies. A setup
-  that uses it has **Generate soft jaws**, which cuts the
-  part's shape into both jaws at that setup's grip depth. You get the finished jaws, the blanks, and a
-  setup before this one to machine them in, with no operations. The part's setup shows the finished
-  jaws, and collision checks include them. **Gap** is the space between the jaws while they are cut;
-  **Clearance** and **Corner relief** are 0 until you set them. If the part or a setting changes, the
-  jaws stay as they were cut and OxCAM warns that they are out of date until you generate them again.
-  Walls are upright, and stock left on the part where the jaws grip is not checked. Scripts use
-  `setup.generate_soft_jaws`, and `soft_jaws` with `setup.workholding`. Projects and workholdings saved
-  by this version do not open in earlier ones
+  vise whose jaws are the uncut blanks: models of their own, or solids in the vise's bodies. A setup that
+  uses it has **Generate soft jaws**, which cuts the part's shape into both jaws at that setup's grip
+  depth. You get the finished jaws, the blanks, and a setup before this one to machine them in, with no
+  operations. The part's setup shows the finished jaws, and collision checks include them. OxCAM checks
+  the depth of every floor after generating and refuses a jaw that is wrong. If the part or a setting
+  changes, the jaws stay as they were cut and OxCAM warns that they are out of date until you generate
+  them again. Walls are upright, and stock left on the part where the jaws grip is not checked. Projects
+  and workholdings saved by this version do not open in earlier ones
+- **Settings for soft jaws** (#558, #578). **Gap** is the space between the jaws while they are cut.
+  **Clearance** and **Corner relief** are 0 until you set them, and a vise in the library can hold the
+  values its new soft jaws start with. Pick **Stops** on the part, normally one end, to set it along the
+  vise: the fixed jaw's wall is exactly the part's size there, and the clearance stays everywhere else.
+  **Moving jaw** at **Flat** has one straight wall across
+- **The soft jaws' reliefs are listed in the workholding window** (#578). Each corner can have its own
+  size, be cut into one of its walls only so that a stop beside it stays whole, or be removed. The list
+  also shows where the jaws are cleared behind an overhang, and **Keep solid** leaves the jaw whole
+  there. Clicking a row lights the spot up on the part, clicking the spot selects its row, and a double
+  click turns the view to it
+- **You can add your own reliefs to the soft jaws** (#578). **Corner** and a click on an upright edge of
+  the part relieves the jaws there: a point of the jaw is cut off straight, an inside corner gets a round
+  relief. **Wall** and a click on a face cuts that wall deeper, all of it or **From** one distance **To**
+  another
+- **For scripts**: soft jaws are generated with `setup.generate_soft_jaws`. `setup.workholding` takes
+  `soft_jaws`, `stops`, `moving_jaw`, `keep_solid`, `reliefs` and `walls` (#558, #578)
+- **The setup's workholding window opens at the size and place you left it** (#593), and **Workholding**,
+  **Stock** and **Part** next to **Fit** show or hide them in its view (#593, #616). With **Part**
+  hidden, the finished soft jaws are drawn lighter than the vise, with dark outlines and darker pocket
+  floors
+- **Fixed: an error while importing machine or workholding parts, or while exporting setup sheets, could
+  not be closed right away** (#593). The progress window could stay open on top of the message, and had
+  to be cancelled before OK worked
 - **The Workholding Library and its wizard show lengths in your default units** (#571), the ones in
   Preferences: their fields, tables and texts were always in mm. A value can be typed with either unit,
   now in the tables too. The sizes themselves and the library's files don't change
@@ -196,8 +305,8 @@ the GitHub release takes its notes from it, so every release needs its section b
   stock sits flat against both jaws. Where the two picked faces were not opposite each other, the jaw
   slid sideways as it closed and the stock was held at an angle to it. Saved projects
   with such a vise are straightened when opened, and the operations of its setups need regenerating,
-  because the vise now stands elsewhere around the stock. Its range of openings stays. A direction you typed in the
-  Workholding Library stays. Vises with opposite jaw faces are as they were
+  because the vise now sits in a different place around the stock. Its range of openings stays. A
+  direction you typed in the Workholding Library stays. Vises with opposite jaw faces are as they were
 - **The Workholding Library lists jaw sets under the chuck they fit** (#556), not among the vises and
   chucks. A set that fits two chucks is under both, and sets that fit none are at the end
 
@@ -249,6 +358,10 @@ the GitHub release takes its notes from it, so every release needs its section b
   default, takes the place of the time for each move. A time you had saved is not used. Returns are
   no faster than the machine: the field goes up to its max feed, and the posting window says when
   an axis's max rate slows them
+- **A warning when a program probes but never switches the probe on** (#613). None of the posts that
+  come with OxCAM write a code for it, because it depends on the machine and the probe. The **Posted
+  program** window now says so. The G-code does not change. To add your code, write it in `probeOn` in
+  your own copy of the post
 
 ### Documentation
 
@@ -260,6 +373,9 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 - **Tool types are listed alphabetically** (#426) in the Tool Library: the type filter, the **New
   Tool** menu and the tool's **Type** field
+- **Fixed: a sketch or a placement on the machine you had not finished was lost without asking** (#601)
+  when you started or opened another project, closed the window or installed an update. OxCAM now asks
+  about unsaved changes: **Save** finishes it and saves it with the project, and **Cancel** leaves it open
 
 ## 0.5.3
 

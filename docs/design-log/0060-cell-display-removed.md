@@ -1,8 +1,8 @@
 # DL-0060: The cell display is gone
 
 - **Status:** implemented
-- **Module:** libs/sim (`Compare`, `Lathe`), libs/document (`Simulate`), apps/opencam-gui (`SimulationPanel`,
-  `PreferencesDialog`), apps/opencam-cli
+- **Module:** libs/sim (`Compare`, `Lathe`), libs/document (`Simulate`), apps/oxcam-gui (`SimulationPanel`,
+  `PreferencesDialog`), apps/oxcam-cli
 - **Patent gate:** none. Removing code.
 - **Author(s):** OxCAM contributors
 

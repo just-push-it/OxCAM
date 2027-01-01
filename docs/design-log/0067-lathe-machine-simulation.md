@@ -4,7 +4,7 @@
 - **Module:** libs/machine (`LatheLayout`, `Turret.hpp`, machine file version 8, `generic-lathe-turret`, `generic-lathe-sub`,
   the model's lathe axes), libs/sim (`LatheMachine.hpp`), libs/document (`LatheMachine.hpp`, `Setup::turret`,
   `OperationSimulation::latheMotion`, `SetupSimulation::turretTools`), libs/post (`LowerOptions::indexAtHome`, `FanucLathe`),
-  apps/opencam-gui (`SimulationPanel`, `PropertyPanel`, `MachineLibraryDialog`)
+  apps/oxcam-gui (`SimulationPanel`, `PropertyPanel`, `MachineLibraryDialog`)
 - **Patent gate:** low (citation only). Forward kinematics of an axis tree, and checking solids at sampled poses, are DL-0037's
   textbook material. A solid of revolution compared with another solid slice by slice is plain geometry. Collisions are reported, never
   avoided: no toolpath, speed or feed changes. The review group has not looked at this; it should have the usual

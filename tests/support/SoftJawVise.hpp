@@ -38,6 +38,10 @@ cad::Model softJawPart();
 /// +X, 16 mm high and bored through, and a 12 mm arm between them with tapered sides.
 cad::Model softJawLever();
 
+/// The lever with a square notch turned into the big boss at its -X end, on the side of `side`
+/// (+1: +Y, -1: -Y): the notch's short wall is behind the corner of the boss next to it.
+cad::Model softJawNotchedLever(double side);
+
 /// A solid as an imported file.
 document::ImportedModel imported(const std::string& name, const cad::Model& model);
 

@@ -3,6 +3,7 @@
 
 #include "ocam/sim/Lathe.hpp"
 
+#include "ProfileDepth.hpp"
 #include "ocam/sim/Simulate.hpp"
 #include "ocam/sim/Surface.hpp"
 
@@ -569,9 +570,8 @@ Comparison compareProfile(const geom2d::Regions& stock, const geom2d::Regions& p
     Comparison c;
     c.tolerance = tolerance;
     const geom2d::ClipOptions clip{1e-4};
-    const ProfileDistance distance(part, clip.chordTolerance);
     // What is left of `area` outside `by`: its volume, and how far it reaches from the part's
-    // outline (the farthest point of a polygon from a line is one of its vertices).
+    // surface.
     auto measure = [&](const geom2d::Regions& area, const geom2d::Regions& by, double& volume,
                        double& deepest, std::size_t& count) {
         const geom2d::Regions left = geom2d::subtract(area, by, clip);
@@ -581,12 +581,10 @@ Comparison compareProfile(const geom2d::Regions& stock, const geom2d::Regions& p
                 continue; // a sliver of the booleans
             }
             ++count;
-            for (const geom2d::Vertex& v : r.outer.vertices()) {
-                deepest = std::max(deepest, std::abs(distance(v.p)));
-            }
             kept.push_back(r);
         }
         volume = revolvedVolume(kept);
+        deepest = farthestFromPart(kept, part, clip.chordTolerance);
     };
     measure(stock, geom2d::offset(part, tolerance, clip), c.excessVolume, c.maxExcess,
             c.excessRays);

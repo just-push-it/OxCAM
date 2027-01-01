@@ -33,6 +33,9 @@ start hub.
 the result: a newer release with the offer to open its page, that you have the newest one, or
 why it could not find out.
 
+The OxCAM from the Microsoft Store has neither the preference nor the daily check: the Store updates
+it, and **Help > Check for Updates...** opens OxCAM's page there.
+
 ## Keyboard Shortcuts
 
 The tab lists every command by menu, with its key in the **Shortcut** column.

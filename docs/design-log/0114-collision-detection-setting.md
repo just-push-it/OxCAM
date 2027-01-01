@@ -5,7 +5,7 @@
   `ObstacleField` with `ToolReach::AboveCutter`, `AvoidanceResult::topLeftOut` and `parts`),
   libs/sim (`FixtureCheckOptions::cutter`), libs/toolpath (`FixtureHit::part`), libs/document
   (`checkCollisions` in `Generate.cpp`, `collisionDetection`, `FixtureHits.hpp`, `lowerSetup`),
-  libs/agent (the generate report), apps/opencam-gui (`PropertyPanel` issues box,
+  libs/agent (the generate report), apps/oxcam-gui (`PropertyPanel` issues box,
   `MainWindow::operationInfo`)
 - **Patent gate:** low (citation only). Checking the shank and holder against the part model
   with a clearance, and leaving out what they cannot reach, is long-established CAM practice;

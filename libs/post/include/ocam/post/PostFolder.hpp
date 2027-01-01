@@ -34,10 +34,9 @@ std::vector<PostFile> loadPostFolder(const std::filesystem::path& folder,
 /// (docs/user/posts/writing-posts.md).
 void dropBuiltinIds(std::vector<PostFile>& posts, std::vector<std::string>* problems);
 
-/// The user's post library folder as OxCAM's window has it by default: "posts" in OxCAM's data
-/// folder of the user (%APPDATA%\OxCAM\OxCAM on Windows, ~/Library/Application Support/OxCAM/
-/// OxCAM on macOS, $XDG_DATA_HOME/OxCAM/OxCAM else, by default ~/.local/share/OxCAM/OxCAM). It is
-/// not created. Empty when there is no such folder for the user (no home folder).
+/// The user's post library folder as OxCAM's window has it by default: "posts" in userFolder()
+/// (<ocam/foundation/UserFolder.hpp>). It is not created. Empty when there is no such folder for
+/// the user (no home folder).
 std::filesystem::path userPostFolder();
 
 /// The file of the user's own default values for the program options of the post `postId`, in

@@ -2,7 +2,7 @@
 
 - **Status:** implemented
 - **Module:** libs/strategies, libs/document (heights, hole selection), libs/cad (Features),
-  apps/opencam-gui (heights rows)
+  apps/oxcam-gui (heights rows)
 - **Patent gate:** low (canned cycles, and faces that share an axis)
 - **Author(s):** OxCAM contributors
 

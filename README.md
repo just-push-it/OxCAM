@@ -139,8 +139,9 @@ Program Files and the Start menu and opens `.ocam` and `.ocamtools` files with i
 installs over it, and the uninstaller leaves your projects, settings and libraries. To use the
 `.zip`, unpack it and run `bin\oxcam-gui.exe`.
 
-macOS (Apple silicon) has a `.tar.gz` archive, which isn't signed either: unpack it and run
-`bin/oxcam-gui`.
+macOS 15 or newer (Apple silicon) has a `.dmg`: open it and drag OxCAM to Applications. It is
+signed, and Apple has checked it. The `.tar.gz` has the same programs without the app: unpack it
+and run `bin/oxcam-gui`.
 
 Linux has two downloads with the same programs: the `.tar.gz` archive and an `.AppImage`. Both
 run on Debian 12, Ubuntu 22.04 or newer, and on other distributions with glibc 2.35 or newer.
@@ -205,7 +206,9 @@ To make a package, run `cmake --build --preset msvc-release --target package`. I
 relocatable ZIP (Windows) or TGZ named `OxCAM-<version>-<system>-<arch>`. The release workflow
 installs the build into a staging folder instead and makes the downloads from that: the archives,
 the Windows installer ([oxcam.iss](packaging/windows/oxcam.iss)) and the Linux `.AppImage`
-([release-linux-appimage.sh](.github/scripts/release-linux-appimage.sh)).
+([release-linux-appimage.sh](.github/scripts/release-linux-appimage.sh)). It also builds the package
+for the Microsoft Store ([AppxManifest.xml](packaging/windows/store/AppxManifest.xml)) as the run's
+`store-package` artifact, which is not part of the release.
 
 ### Python bindings
 
@@ -241,8 +244,9 @@ generic starting points, so check them against your tool vendor's data.
    `release.changelog_describes_version` test fails while it is missing.
 3. Merge that, then push a tag that matches the version (`v0.3.0` for version 0.3.0). The
    [release workflow](.github/workflows/release.yml) refuses a tag without its changelog
-   section, builds the downloads, tests the Windows installer and publishes the release. Its notes
-   start with the changelog section and put the Microsoft Store link first for Windows. Running
+   section or without the secrets that sign the macOS app, builds the downloads, tests the Windows
+   installer and the macOS app and publishes the release. Its notes start with the changelog section
+   and put the Microsoft Store link first for Windows. Running
    copies of OxCAM find it on their next daily check. The
    [docs workflow](.github/workflows/docs.yml) then adds the release's copy of the documentation,
    taken from the tag, and points `latest` at it.
@@ -264,7 +268,7 @@ generic starting points, so check them against your tool vendor's data.
 | `docs/design-log/` | One entry per algorithm, with citations. |
 | `docs/ip/` | Clean-room IP policy and patent-review records. |
 | `docs/user/` | The user documentation site ([mkdocs.yml](mkdocs.yml)), post processors included. |
-| `packaging/` | The Windows installer (Inno Setup). |
+| `packaging/` | The Windows installer (Inno Setup), the Microsoft Store package (MSIX) and the macOS app's `Info.plist`. |
 | `tools/` | Build tools: the generated tables of the user documentation, and its site with a copy for each release. |
 
 [cmake/ModuleGraph.cmake](cmake/ModuleGraph.cmake) enforces the library layering when CMake

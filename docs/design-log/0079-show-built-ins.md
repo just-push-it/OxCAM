@@ -1,7 +1,7 @@
 # DL-0079: Built-in examples hidden until asked for
 
 - **Status:** implemented
-- **Module:** apps/opencam-gui (`ShowBuiltins.hpp`, `MachineLibraryDialog`, `LatheFittingsDialog`,
+- **Module:** apps/oxcam-gui (`ShowBuiltins.hpp`, `MachineLibraryDialog`, `LatheFittingsDialog`,
   `PostProcessDialog`)
 - **Patent gate:** low (citation only): which rows a list shows. Nothing here changes a toolpath or the output.
 - **Author(s):** OxCAM contributors

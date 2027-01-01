@@ -40,6 +40,11 @@
     no longer holds. Volumes come from the revolved volume of those areas and the deepest values
     from their vertices' distances to the part's outline. It is exact, and costs well under a
     millisecond a frame on the shaft.
+    *Amended 2026-12-31 (#652).* The vertices miss the deepest place where a corner is cut off, or where a
+    groove is still full: it lies between them. The areas are cut into trapezoids, and a trapezoid is halved as
+    long as it could hold a place farther from the part than the farthest found. No place in a convex piece is
+    farther from an edge of the part than the piece's farthest corner, so a flat undercut is done at once. The
+    part's outline along the spindle axis is no surface and is left out.
   - **Playback.** A frame cuts on the profile from the previous frame, compares and revolves the
     profile for display; the panel no longer touches rays or the dexel display.
 

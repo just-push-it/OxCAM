@@ -14,6 +14,7 @@
 #include <ocam/document/Inspection.hpp>
 #include <ocam/document/Project.hpp>
 #include <ocam/document/Stock.hpp>
+#include <ocam/document/Workholding.hpp>
 #include <ocam/geom2d/Polyline.hpp>
 #include <ocam/machine/Machine.hpp>
 #include <ocam/sim/Compare.hpp>
@@ -59,6 +60,10 @@ struct SceneModel {
         cad::Model whole;
     };
     std::optional<Of> of;
+    /// A vise's jaw, drawn to tell it from the vise, its pocket and the background (#616): a
+    /// lighter fixture colour with dark edges, and these faces of it, its floors, in the fixture
+    /// colour. For a fixture without a colour of its own.
+    std::optional<std::vector<int>> jawFloors;
 };
 
 /// A toolpath in the scene.
@@ -225,8 +230,10 @@ public:
     /// Shows exactly these models (incremental: unchanged models are not re-displayed). True when
     /// the first model appeared in an empty scene (a view fits all then).
     bool setModels(const std::vector<SceneModel>& models);
-    /// Translucent stock overlay, or none.
-    void setStock(const std::optional<document::StockShape>& stock);
+    /// Translucent stock overlay, or none. `left`: what earlier setups left of it, drawn in its
+    /// place.
+    void setStock(const std::optional<document::StockShape>& stock,
+                  const std::optional<document::StockLeft>& left = std::nullopt);
     /// Whether the stock shows (View > Show Stock): off, the stock overlay and the stock models
     /// are not drawn, so they take no picks. The simulated stock is not affected.
     void setStockShown(bool on);
@@ -311,6 +318,7 @@ public:
         bool stock = false;
         bool hidden = false;
         std::optional<SceneModel::Of> of;
+        std::optional<std::vector<int>> jawFloors;
     };
     /// A project model's face, edge or vertex as the model that draws it has it: the same, or on
     /// the shown solid of that model (SceneModel::of). shapeInProject is the other way round.
@@ -336,6 +344,8 @@ private:
     /// The part's colour: its own, or the "under transparent stock" one while the simulated
     /// stock is see-through.
     void applyModelColor();
+    /// The colours of a vise's jaw (SceneModel::jawFloors).
+    void colourJaw(const ShownModel& shown) const;
     /// Draws a shape's edges in Colors::lines, when set.
     void colourEdges(const occ::handle<AIS_Shape>& shape) const;
     /// While simulating, models show as the scene says; over an opaque stock a shown part is
@@ -374,6 +384,7 @@ private:
     };
     std::map<Uuid, ShownToolpath> toolpaths_;
     occ::handle<AIS_InteractiveObject> stock_;
+    std::optional<document::StockLeft> stockLeft_; ///< What stock_ draws, when that is it.
     occ::handle<AIS_InteractiveObject> stockOutline_;
     occ::handle<AIS_InteractiveObject> wcs_;
     std::vector<occ::handle<AIS_InteractiveObject>> toolAxisPrs_; ///< Its arrow and label.

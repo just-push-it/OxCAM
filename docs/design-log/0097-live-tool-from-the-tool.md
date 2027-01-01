@@ -2,7 +2,7 @@
 
 - **Status:** implemented
 - **Module:** libs/tooling (`Tool::live`), libs/strategies (`kLiveToolKey`), libs/document (`assignTool`,
-  `liveDrive`, `adoptLiveTool`), apps/opencam-gui (`PropertyPanel`, `ToolLibraryDialog`, `MainWindow`)
+  `liveDrive`, `adoptLiveTool`), apps/oxcam-gui (`PropertyPanel`, `ToolLibraryDialog`, `MainWindow`)
 - **Patent gate:** low (citation only). A user interface setting; no algorithm.
 - **Author(s):** OxCAM contributors
 

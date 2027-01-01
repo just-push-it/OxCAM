@@ -460,7 +460,7 @@ This changes the module graph (`cmake/ModuleGraph.cmake`, ADR-0001):
   `TKOpenGl`, `TKService` and what they need).
 - `view` depends on `foundation`, `geom2d`, `geom3d`, `cad`, `tooling`, `toolpath`, `machine`,
   `sim` and `document`; `oxcam-gui`, `oxcam-cli` and the Python bindings depend on it.
-- Qt is still used only in `apps/opencam-gui`.
+- Qt is still used only in `apps/oxcam-gui`.
 - `agent` (phase 4: the reports, the MCP server, the endpoints) depends on `document`, `view`,
   `post` and what they use; `oxcam-cli` and the GUI depend on it. No Qt, no OCCT of its own.
 

@@ -143,7 +143,8 @@ part for its second side this way: setup 2 takes setup 1's stock, with setup 1's
 holes already in it.
 
 The simulation and rest machining start from what the earlier setups cut. On a lathe, turning
-operations start from the outline the earlier setup left.
+operations start from the outline the earlier setup left. A vise closes on what the earlier setups
+left between its jaws, and the stock sits in it on the lowest face they left.
 
 **Workholding: same as source setup** keeps the source setup's workholding, jaws and fixtures
 exactly where they closed there: the stock, the part and the workholding stay one clamped unit.
@@ -215,6 +216,8 @@ The setup page's **Workholding** row names it, or says **(none)**. A chuck that 
 has a **Jaws** row under it with the jaw set chosen. **Set up...** opens the setup's workholding
 window, **Workholding: (the setup's name)**. On its left are three boxes, on its right the stock
 held in a view with a **Fit** button, a line naming what is chosen, and any problem in red.
+**Stock**, **Part** and **Workholding** next to **Fit** show or hide them in the view. Picking a stop for soft jaws
+shows the part again. The window opens with the size, place and view you left it with.
 
 | Box | What it holds |
 |---|---|
@@ -328,7 +331,13 @@ Use the vise in the setup that holds the finished side of the part. Its workhold
 | **Gap** | Between the two jaws while they are cut: the thickness of the spacer you clamp. It is centred on the part. Starts at 1/8 in, or 3 mm in a metric project. |
 | **Clearance** | Added all round the part. 0: the pocket is the part's size. The jaws close by twice this from where they were cut. |
 | **Corner relief** | The diameter of the cutter whose radius the pocket's inside corners must make room for. A groove in the pocket narrower than the cutter is widened to it. 0: the corners are sharp, as on the part. |
+| **Stops** | Faces of the part that set it along the jaws, normally one end. Press **Pick** and click upright faces of the part in the view; click one again to take it out. The jaws are hidden until you press **Pick** again, change another field or generate them. **✕** removes the stops. Empty: the part can move along the jaws by the clearance. |
+| **Moving jaw** | **Part shape** cuts it to the part, as the fixed jaw. **Flat** gives it one straight wall across. A self-centring vise doesn't have this choice. |
+| **Reliefs** | Every place where the jaws are cut further than the part's outline: see [Reliefs](#reliefs). |
 | **Generate soft jaws** | Cuts the jaws. |
+
+New jaws start with the vise's own **Gap**, **Clearance** and **Corner relief** when it has them in the
+library.
 
 **Generate soft jaws**, then **OK**, adds three things to the project:
 
@@ -356,14 +365,65 @@ part has a chamfer or a round at its bottom edge, the wall goes straight down pa
 The jaws do not go into holes, pockets, side grooves or notches in the underside up to 3 mm wide, and
 where the part would trap a jaw it is cleared so that both jaws pull straight back.
 
-When you change the part, the grip depth, the gap, the clearance or the corner relief, the jaws and
-the vise stay as they were cut. The setup and its operations warn that the soft jaws are out of date
+**Stops.** At a stop the fixed jaw's wall is exactly the part's size, whatever the clearance: push the part
+against it and close the vise. The fixed jaw's other walls, and the whole moving jaw, keep the clearance.
+With a stop on both ends the part is a tight fit between them. In a self-centring vise the stops are on the
+first jaw. A stop does not keep a round part from turning.
+
+The jaws are cleared behind any overhang of the part so that they pull straight back. A face behind an
+overhang on the fixed jaw, such as the short wall of a notch, then has no jaw to stop against. If you pick
+one, OxCAM lights the face up and asks when you generate. **Keep solid** leaves the fixed jaw solid there, and
+the part goes in and out from above. **Cancel** changes nothing. The answer stays with the stop until
+you take the stop out. With a clearance, the closed vise leaves a gap of up to the clearance at that wall,
+because the part needs the room to move in. In a self-centring vise both jaws move, so neither can stay solid.
+
+For a second side, pick an end that the first side finished, ideally the one the drawing measures from.
+Then pick the WCS origin on the stop's wall and on the fixed jaw's.
+
+<a id="reliefs"></a>
+**Reliefs.** Each row is one spot in the jaws. Click a row to light the spot up on the part, or click the
+spot to select its row. Double-click a row to turn the view to it.
+
+- **Corner:** a corner relieved for a cutter. It follows **Corner relief** until you give it a **Size** of its
+  own. **Into** cuts it into one wall only, and the other wall stays whole up to the corner: use it when the
+  relief would take the wall of a stop. **✕** makes the corner sharp. It stays in the list at 0, so you can type
+  a size again.
+- **Overhang:** a spot cleared so that the jaw pulls straight back. On the fixed jaw it has **Keep solid**, the
+  same setting OxCAM asks about at a stop. The face doesn't have to be a stop.
+
+- **Wall:** a wall of the jaw you relieved, **Depth** deeper. That is on top of **Clearance**: with 0.05 mm of
+  clearance and a **Depth** of 0.1 mm, the wall is 0.15 mm from the part. **From** and **To** are distances along it, from
+  the end nearest to where you clicked, and start as the whole wall. Its inside corners are rounded as the
+  cutter of **Corner relief** leaves them, or with the largest radius that goes in when the relief is too short
+  for it. The opening at the wall stays **From** to **To**. With **Corner relief** at 0 the corners are sharp.
+  **✕** removes it.
+
+To add a relief, press **Corner** or **Wall** above the list, then click the upright edge or the face on the part, and
+type the size or the depth. The jaws are hidden until you click. A corner starts at **Corner relief**, a point of the jaw and a wall at 0. Where the part goes in and the jaw has a
+point, a corner relief cuts the point off straight, and **Size** is how far it goes along each wall. **✕**
+removes a corner that you added.
+
+Where two walls of the pocket cross and the part has no edge within 1 mm, the row has the names of the two
+walls and you can't change it.
+
+If you replace the part's model, a relief follows its edge or face. One that is no longer on the part stays
+in the list, and the jaws are not generated until you select it and pick it again, or remove it. If your
+reliefs leave a jaw no upright side to hold the part by, the jaws are cut and OxCAM warns you. It also warns you when the
+jaws have no point or no wall where you added a relief, or when a corner's relief is above the jaws. One that takes all of a stop's wall is refused.
+
+**Flat moving jaw.** At each floor the wall goes straight across where the part is widest, and out both ends
+of the jaw. A round part touches it along one line only, so it is held less firmly.
+
+When you change the part, the grip depth, the gap, the clearance, the corner relief, the stops, a
+relief or the moving jaw, the jaws and the vise stay as they were cut. The setup and its operations warn that the soft jaws are out of date
 until you press **Generate soft jaws** again. That replaces both models, and operations keep the
 faces and edges picked on them where they are still there; OxCAM says how many were not found.
 
-You can rename the models and the setup. If you delete the finished jaws, the blanks or the setup,
-generating makes what is missing again and uses the rest, so toolpaths in the setup that cuts the jaws
-stay. Deleting the finished jaws also removes them from those operations' geometry: pick it again.
+You can rename the models and the setup. If you delete the finished jaws, generating makes them again and
+uses the blanks and the setup that are there, so toolpaths in the setup that cuts the jaws stay. Deleting
+the finished jaws also removes them from those operations' geometry: pick it again. Deleting the setup
+deletes its toolpaths too, and generating makes a new setup without them. The blanks are that setup's
+stock, so you can remove them only after the setup.
 If you copied the part's setup, both copies use the same jaws. Generating in one then makes a pair of
 its own, with new blanks and a new setup, and leaves the other's alone.
 
@@ -372,10 +432,16 @@ The jaws are not generated, and OxCAM says why, when:
 - the part is wider than a jaw, or the pocket goes through a jaw's back or bottom. A hollow or a blind
   hole in the back or underside counts: the pocket may not break into it
 - the pocket cuts a jaw in pieces, or a jaw has no upright side of the part to hold
+- a floor of the pocket does not come out at the depth the part needs. OxCAM gives both depths
+- a flat moving jaw has a notch or hole that leaves no wall where the part touches it
 - the gap is not more than twice the clearance
 - the pocket reaches a bolt in a jaw. OxCAM gives the deepest grip depth that keeps clear of it, when
   there is one
 - a jaw and the vise's body are one solid
+- a stop is not upright, does not reach below the jaw tops, is not in the fixed jaw, or faces straight
+  across the jaws, where the vise already sets the part. Nor can a face be one where the corner relief, or a
+  notch or hole in the blank, leaves no wall against it. OxCAM names the face and highlights it on the part
+- a stop's face is no longer on the part, for example after you replaced its model. Pick it again
 - a clearance is set and a jaw slides along the part, or goes up or down, as it closes, because its
   travel in the library is not square to the jaws and level with their tops
 
@@ -428,6 +494,7 @@ The editor's fields:
 | **Parallel thicknesses** | The thicknesses you have, separated by commas: `0.125in, 0.25in`. A number without a unit is in the default unit. |
 | **Parallel length** | How long the parallels are, along the jaws. |
 | **Soft jaws** | A vise: its two jaws are blanks to cut to a part ([Soft jaws in a vise](#soft-jaws-in-a-vise)). |
+| **Gap**, **Clearance**, **Corner relief** | With **Soft jaws**: what new soft jaws in this vise start with. Changing them does not change a setup that already uses the vise. |
 | **Model axis up** | The axis of the STEP model that points up, out of the fixture towards the spindle. It is the model's axis: a vise drawn Y-up in its CAD system is **Model +Y**. **Pick** takes it from a face whose outward normal points up (the jaw tops), or from a straight edge or round face along up. **Flip** reverses it. |
 | **Mounting face** | The datum the workholding sits on the machine by: its base's bottom, a zero-point pin. A setup can snap it onto the machine. |
 

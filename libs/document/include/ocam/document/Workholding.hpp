@@ -19,17 +19,23 @@
 #include "ocam/document/Stock.hpp"
 
 #include <ocam/cad/Model.hpp>
+#include <ocam/foundation/Cancel.hpp>
 #include <ocam/geom3d/Bounds.hpp>
 
 #include <array>
 #include <filesystem>
 #include <functional>
 #include <map>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
+
+namespace ocam::sim {
+class Stock;
+}
 
 namespace ocam::document {
 
@@ -40,7 +46,7 @@ class Document;
 /// collets (HoldingKind::Chuck). 4: jaw mounts on chucks and jaw sets (DL-0069). 5: a dovetail's
 /// fixed flank and centre (DL-0127). 6: a vise's bed and parallels (DL-0144).
 /// 7: a vise's soft jaws (DL-0145).
-inline constexpr int kWorkholdingVersion = 7;
+inline constexpr int kWorkholdingVersion = 8;
 const FormatSpec& workholdingFormat();
 const SchemaValidator& workholdingSchema();
 
@@ -403,6 +409,10 @@ int softJawSolid(const Document& doc, const WorkholdingTemplate& workholding,
 /// The parts a jaw holding's faces A and B are picked on; null where one is not picked on a part.
 std::array<const WorkholdingPart*, 2> softJawParts(const WorkholdingTemplate& workholding,
                                                    const StockHolding& holding);
+/// Which of the two (0 or 1) stays where it is as the vise closes; unset when both move, or when
+/// the vise does not close.
+std::optional<int> fixedSoftJaw(const WorkholdingTemplate& workholding,
+                                const StockHolding& holding);
 /// A jaw holding open to `opening`, its `templateToWcs` and parts in the jaws' frame (SoftJawsSpec)
 /// instead of a WCS. Beyond its reach it stands as far as it goes (WorkholdingPose::outOfReach).
 WorkholdingPose poseInJaws(const WorkholdingTemplate& workholding, const StockHolding& holding,
@@ -458,8 +468,30 @@ bool jawSetFits(const WorkholdingTemplate& chuck, const WorkholdingTemplate& jaw
 /// body, unless the stock fits through its bore; a master jaw; a step) is in its way.
 std::optional<WorkholdingPose> setupWorkholdingPose(const Document& doc, const Setup& setup);
 /// The same for showing it: stock beyond its reach is posed as far as it goes, and said in
-/// `outOfReach`, so the views draw what does not reach. Other problems still throw.
-std::optional<WorkholdingPose> shownWorkholdingPose(const Document& doc, const Setup& setup);
+/// `outOfReach`, so the views draw what does not reach. Other problems still throw. With
+/// `onlyIfKept` a vise that closes on what earlier setups left (closesOnCarriedStock) does not wait
+/// for that to be worked out: it stands around the first setup's stock until it is.
+std::optional<WorkholdingPose> shownWorkholdingPose(const Document& doc, const Setup& setup,
+                                                    bool onlyIfKept = false);
+/// The setup's vise closes on what earlier setups left of its stock (DL-0150): a jaw holding on a
+/// mill, its stock from an earlier setup, or kept from such a setup. Not a vise with its generated
+/// soft jaws, which stand where the part puts them.
+bool closesOnCarriedStock(const Project& project, const Setup& setup);
+/// The stock a setup starts with as the earlier setups left it, along axes `toProject` takes to the
+/// project frame.
+struct StockLeft {
+    std::shared_ptr<const sim::Stock> stock;
+    Transform3 toProject = Transform3::Identity();
+};
+/// It, for a setup whose vise closes on what earlier setups left: what views draw as its stock, in
+/// place of the first setup's. `onlyIfKept` as in shownWorkholdingPose. None for other setups.
+std::optional<StockLeft> shownStockLeft(const Document& doc, const Setup& setup,
+                                        bool onlyIfKept = false);
+/// Works out and keeps what the setup's vise closes on and shownStockLeft (nothing for other
+/// setups), so that posing and showing it takes no time. Long: throws OperationCancelled.
+void workOutCarriedStock(const Document& doc, const Setup& setup, CancelToken& cancel);
+/// What it closes on, or shownStockLeft, is not worked out yet (`onlyIfKept`).
+bool waitsForCarriedStock(const Document& doc, const Setup& setup);
 
 /// Where a datum of the setup's workholding is (not one of the template's: one picked on its
 /// parts, or offset from one of its datums), project frame, with the workholding placed around

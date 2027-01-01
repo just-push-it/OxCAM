@@ -2,7 +2,7 @@
 
 - **Status:** implemented
 - **Module:** libs/machine (`IsometricSide`, `MachineOrientation::isometric`, machine file version 17), libs/view
-  (`isometricView`, `ProjectScene::isometric`), apps/opencam-gui (`OcctView::setReferenceFrame`'s side and `isometricView`,
+  (`isometricView`, `ProjectScene::isometric`), apps/oxcam-gui (`OcctView::setReferenceFrame`'s side and `isometricView`,
   the standard views, the machine library's "Isometric from", the workholding setup preview, the machine library preview)
 - **Patent gate:** low (citation only): a choice between two fixed camera directions, made by the user. Nothing here makes a
   toolpath or changes the output.

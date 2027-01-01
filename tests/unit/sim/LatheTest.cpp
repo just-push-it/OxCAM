@@ -140,7 +140,8 @@ TEST_CASE("an ISO holder's angles reach the toolpath", "[sim][lathe][turning]") 
         const tooling::Tool t = toolIn("PSSNR 2525M 12");
         TurnRoughParams rough;
         rough.depthOfCut = 1.0;
-        rough.stockToLeave = 0.0;
+        rough.stockToLeaveX = 0.0;
+        rough.stockToLeaveZ = 0.0;
         LatheStock roughed = bar;
         run(roughed, t, generated(t, turnRough, rough));
         CHECK(deviation(roughed, part).first < 0.01);
@@ -174,6 +175,60 @@ TEST_CASE("axisymmetric stock volumes and dexel conversion", "[sim][lathe]") {
     CHECK(dexel.volume() == Approx(expected).epsilon(0.005));
     CHECK(dexel.grid(0).volume() == Approx(expected).epsilon(0.005));
     CHECK(dexel.grid(1).volume() == Approx(expected).epsilon(0.005));
+}
+
+TEST_CASE("the deepest gouge and the thickest stock left lie anywhere in them (#652)",
+          "[sim][lathe][depth]") {
+    constexpr double tol = 0.02;
+    // A shoulder facing +z at z = 0, from a 10 mm radius out to 20.
+    const Regions shoulder = geom2d::unite(rect(-30, 0, 0, 20), rect(-30, 30, 0, 10));
+    SECTION("nothing cut") {
+        const Comparison c = compareProfile(shoulder, shoulder, tol);
+        CHECK_FALSE(c.hasGouges());
+        CHECK(c.maxGouge == 0.0);
+        CHECK(c.maxExcess == 0.0);
+    }
+    SECTION("an even undercut") {
+        const Regions stock = geom2d::subtract(shoulder, rect(5, 20, 9.7, 11));
+        CHECK_THAT(compareProfile(stock, shoulder, tol).maxGouge, WithinAbs(0.3, 1e-3));
+    }
+    SECTION("a corner cut off") {
+        // Legs of 1.713 along the face and 0.33 along the diameter. The deepest place on the cut
+        // is as far from the one as from the other: 1.713 x 0.33 / (1.713 + 0.33).
+        const Regions cut{{Polyline::fromPoints(
+                               {Vec2(0.0, 20.0), Vec2(-0.33, 20.0), Vec2(0.0, 20.0 - 1.713)}, true),
+                           {}}};
+        const Comparison c = compareProfile(geom2d::subtract(shoulder, cut), shoulder, tol);
+        CHECK_THAT(c.maxGouge, WithinAbs(0.2767, 1e-3));
+        CHECK(c.gougeRays == 1);
+    }
+    SECTION("a flat cut across a ball") {
+        // A ball of radius 10 turned down to 9.5 over its middle: 0.5 at the top, none at the ends.
+        Regions ball{{Polyline::circle(Vec2(0, 0), 10.0), {}}};
+        ball = geom2d::intersect(ball, rect(-20, 20, 0, 20), {1e-4});
+        const Regions stock = geom2d::subtract(ball, rect(-20, 20, 9.5, 20));
+        CHECK_THAT(compareProfile(stock, ball, tol).maxGouge, WithinAbs(0.5, 1e-3));
+    }
+    SECTION("cut short through the center") {
+        // 5 mm of a 10 mm radius gone: the axis is no surface to measure from.
+        const Regions bar = rect(-30, 0, 0, 10);
+        CHECK_THAT(compareProfile(rect(-30, -5, 0, 10), bar, tol).maxGouge, WithinAbs(5.0, 1e-3));
+    }
+    SECTION("a groove still full") {
+        // 3 mm wide and 10 deep: its middle is 1.5 from either wall.
+        const Regions part = geom2d::subtract(rect(-30, 0, 0, 20), rect(-16.7, -13.7, 10, 21));
+        const Comparison c = compareProfile(rect(-30, 0, 0, 20), part, tol);
+        CHECK_THAT(c.maxExcess, WithinAbs(1.5, 1e-3));
+        CHECK(c.maxGouge == 0.0);
+    }
+    SECTION("a rim gone whole, thicker than what carries it") {
+        // Deepest inside it, not on its outline: a 6 x 6 rim on a 2 mm web.
+        const Regions rim = rect(-3, 3, 20, 26);
+        const Regions part = geom2d::unite(rect(-1, 1, 5, 21), rim);
+        const Comparison c = compareProfile(geom2d::subtract(part, rim), part, tol);
+        // At the rim's middle, 3 from both sides and from the outside.
+        CHECK_THAT(c.maxGouge, WithinAbs(3.0, 1e-3));
+    }
 }
 
 TEST_CASE("a turning move cut in parts removes what the whole move does", "[sim][lathe]") {
@@ -242,7 +297,8 @@ TEST_CASE("face, rough and finish turning bring a bar to the part", "[sim][lathe
 
     strategies::TurnRoughParams rough;
     rough.depthOfCut = 2.0;
-    rough.stockToLeave = 0.3;
+    rough.stockToLeaveX = 0.6;
+    rough.stockToLeaveZ = 0.3;
     strategies::TurnGeometry afterFacing = g;
     afterFacing.left = stock.profile();
     const auto roughed = strategies::turnRough(afterFacing, rough, b.context());
@@ -285,7 +341,8 @@ TEST_CASE("nose-radius compensation on a taper and a radius", "[sim][lathe]") {
     LatheStock stock(stockProfile);
     strategies::TurnRoughParams rough;
     rough.depthOfCut = 1.5;
-    rough.stockToLeave = 0.2;
+    rough.stockToLeaveX = 0.4;
+    rough.stockToLeaveZ = 0.2;
     run(stock, b.tool, strategies::turnRough(g, rough, b.context()));
     run(stock, b.tool, strategies::turnFinish(g, {}, b.context()));
     const auto [gouge, excess] = deviation(stock, part);

@@ -1,7 +1,7 @@
 # DL-0076: A machine that is not there, and a part across the rotary axis
 
 - **Status:** implemented
-- **Module:** libs/document (`findMachineFor`, `machineProblem`, `machineFor`, `lowerSetup`, `cachedToolpathInFrame`), libs/strategies (`rotaryPocket`), apps/opencam-gui (setup properties, post, placement)
+- **Module:** libs/document (`findMachineFor`, `machineProblem`, `machineFor`, `lowerSetup`, `cachedToolpathInFrame`), libs/strategies (`rotaryPocket`), apps/oxcam-gui (setup properties, post, placement)
 - **Patent gate:** low (citation only). Refusing a setup that cannot run; nothing here chooses a toolpath. The check on the part's coverage is a plain count over the radial map of DL-0024.
 - **Author(s):** OxCAM contributors
 
