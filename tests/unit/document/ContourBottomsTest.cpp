@@ -14,6 +14,8 @@
 #include <ocam/sim/Compare.hpp>
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers.hpp>
+#include <catch2/matchers/catch_matchers_string.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -24,6 +26,7 @@
 
 using namespace ocam;
 using namespace ocam::document;
+using Catch::Matchers::ContainsSubstring;
 namespace walls = ocam::fixtures::contour_walls;
 namespace pockets = ocam::fixtures::stepped_pockets;
 
@@ -328,5 +331,37 @@ TEST_CASE("outlines inside one another are each cut on their own side",
         const auto cut = cutEnds(part, part.generate(part.contour(picked({pocket, bore}), bottom)));
         CHECK(runsAt(cut, kIsland, kFeetBoreRadius + 4.0));
         CHECK_FALSE(runsAt(cut, kIsland, kFeetBoreRadius - 4.0));
+    }
+    SECTION("a side set on one edge of an outline wins over the automatic side of the others") {
+        for (std::size_t set = 0; set < pocket.size(); ++set) {
+            INFO("set on edge " << set);
+            std::vector<ShapeRef> one = pocket;
+            one[set].side = GeometrySide::Outside;
+            const auto cut = cutEnds(part, part.generate(part.contour(picked({one}), bottom)));
+            CHECK(std::any_of(cut.begin(), cut.end(),
+                              [](const Vec3& q) { return near(q.x(), kPocketX0 - 4.0); }));
+            CHECK(std::none_of(cut.begin(), cut.end(),
+                               [](const Vec3& q) { return near(q.x(), kPocketX0 + 4.0); }));
+        }
+    }
+    SECTION("edges along the tool axis are refused") {
+        std::vector<ShapeRef> upright;
+        for (int i = 1; i <= cad::subShapeCount(part.model(), cad::SubShapeType::Edge); ++i) {
+            const auto shape = cad::subShapeGeometry(part.model(), cad::SubShapeType::Edge, i);
+            if (shape.kind == cad::SubShapeGeometry::Kind::Line &&
+                std::abs(shape.direction.z()) > 0.999) {
+                upright.push_back(part.ref(cad::SubShapeType::Edge, i));
+            }
+        }
+        REQUIRE_FALSE(upright.empty());
+        CHECK_THROWS_WITH(part.generate(part.contour({upright.front()}, bottom)),
+                          ContainsSubstring("tool axis"));
+        CHECK_THROWS_WITH(part.generate(part.contour(upright, bottom)),
+                          ContainsSubstring("tool axis"));
+        // With an outline too: nothing picked is left out without a word.
+        std::vector<ShapeRef> both = picked({pocket});
+        both.push_back(upright.front());
+        CHECK_THROWS_WITH(part.generate(part.contour(both, bottom)),
+                          ContainsSubstring("tool axis"));
     }
 }

@@ -1188,6 +1188,9 @@ ContourSelection contourOutlines(const Document& doc, const Setup& setup, const 
         };
         std::vector<Loops> found;
         std::vector<cad::EdgeChain> chains = cad::edgeChains(model, indices, toWcs, tol);
+        if (chains.empty()) {
+            throw userError("a selected edge runs along the tool axis: there is no outline to cut");
+        }
         if (std::any_of(chains.begin(), chains.end(),
                         [](const cad::EdgeChain& c) { return !c.path.isClosed(); })) {
             // Edges at several heights that close a loop seen from above, or none (refused). Each
@@ -1256,11 +1259,15 @@ ContourSelection contourOutlines(const Document& doc, const Setup& setup, const 
         std::move(floors.open.begin(), floors.open.end(), std::back_inserter(selection.open));
     }
     // Edges by model, side and (chamfers) height: each group chains into closed loops. Those of one
-    // closed contour of a 2D contour are on the side of the first that has one.
+    // closed contour of a 2D contour are on the first side set on any of them, else on the first
+    // automatic side found.
     std::vector<GeometrySide> contourSide(op.geometry.size(), GeometrySide::Default);
     if (!byHeight) {
         for (const std::vector<std::size_t>& refs : closedItems) {
             GeometrySide side = GeometrySide::Default;
+            for (const std::size_t k : refs) {
+                side = side == GeometrySide::Default ? op.geometry[k].side : side;
+            }
             for (const std::size_t k : refs) {
                 side = side == GeometrySide::Default ? sideOf(op.geometry[k]) : side;
             }
