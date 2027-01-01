@@ -19,6 +19,21 @@ the GitHub release takes its notes from it, so every release needs its section b
   apart than the flat of the tool, it adds one between them on the floor. Flat end mills cut as before
 - **New 2D pockets leave 0.3 mm on the walls and the floor** (#660), since they are for roughing. Saved
   projects keep what they had, including 0 where nothing was entered
+- **A 2D contour's leads stay off the rest of the part** (#656). They were checked against the outline
+  being cut only, so around an island the lead-in could cut into the pocket's wall. With **Start point** on
+  Automatic the cut now starts where the leads fit at the size you set. If they fit nowhere, or you picked
+  the start point, they are made smaller, as before. Leads on open contours are made smaller too
+- **Picking a floor in a 2D contour cuts the walls that rise from it** (#656), bosses included, and leaves
+  its open sides alone. It used to go around the whole floor on one side, through the wall of a step or
+  past the bosses. Floor faces that touch count as one floor. The bottom of the part and the top of a boss
+  are still cut around the outside, and a floor whose side you reversed is cut as before
+- **In control (G41/G42) starts with a Lead line length of 1.1 × the tool's radius** (#656). It started at
+  0, where the tool cuts into the wall as the compensation comes on. In control contours saved without a
+  Lead line length get the line when you regenerate them, and the vertical leads that need it. A 0 in the
+  field is used as set, with a warning that it cuts into the wall
+- **Beside a square tab the tool goes down at the plunge feed** (#656). It went down at the cut feed
+- **A 2D contour cuts straight walls exactly straight** (#656). They ran up to 0.005 mm off toward the next
+  corner, and the vertical lead arcs beside them came out as about 20 short lines. They are now one G2 or G3
 
 ### Added
 

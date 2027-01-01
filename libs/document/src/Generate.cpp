@@ -56,6 +56,8 @@
 #include <cctype>
 #include <cmath>
 #include <functional>
+#include <iterator>
+#include <limits>
 #include <map>
 #include <memory>
 #include <optional>
@@ -769,12 +771,16 @@ void feedFromFeedHeight(toolpath::Toolpath& tp, double feedHeight, double topZ, 
 struct ContourOutline {
     cad::FaceOutline outline; ///< z: the lowest of them.
     GeometrySide side = GeometrySide::Default;
+    /// The bosses of a floor open on some side: the walls of that floor (ContourParams::walls).
+    std::vector<geom2d::Polyline> walls = {};
 };
 
 /// An open contour of a contour or chamfer (DL-0109), on its side.
 struct OpenOutline {
     strategies::OpenContour contour;
     double z = 0.0; ///< Its lowest point.
+    /// The wall of a floor open on some side: the walls of that floor (ContourParams::walls).
+    std::vector<geom2d::Polyline> walls = {};
 };
 
 /// The open contours of a 2D contour as it cuts them: those in line whose extensions reach across
@@ -790,10 +796,12 @@ std::vector<OpenOutline> joinedOpen(const std::vector<OpenOutline>& open,
     std::vector<OpenOutline> out;
     for (auto& joined : strategies::joinInLine(contours, z, direction, tol)) {
         double lowest = z[joined.members.front()];
+        std::vector<geom2d::Polyline> walls;
         for (const std::size_t k : joined.members) {
             lowest = std::min(lowest, z[k]);
+            walls.insert(walls.end(), open[k].walls.begin(), open[k].walls.end());
         }
-        out.push_back({std::move(joined.contour), lowest});
+        out.push_back({std::move(joined.contour), lowest, std::move(walls)});
     }
     return out;
 }
@@ -908,6 +916,142 @@ Operation wallsAsFeet(const Document& doc, const Setup& setup, const Operation& 
     return out;
 }
 
+/// What a 2D contour cuts along its picked floors (DL-0151): the walls that rise from them. Floors
+/// that touch count as one. A wall all round is one closed outline, with the bosses inside it as
+/// its islands; a floor open on some side gives each of its walls on its own, on the floor's side.
+/// `taken` (per item of `op.geometry`) is set for the faces cut this way: not for a face with a
+/// side of its own, nor for one no wall rises from, which are cut around as a whole.
+ContourSelection floorWallContours(const Document& doc, const Setup& setup, const Operation& op,
+                                   double tol, std::vector<bool>& taken) {
+    ContourSelection out;
+    std::map<Uuid, std::vector<std::pair<std::size_t, int>>> picked; // item, face
+    for (std::size_t k = 0; k < op.geometry.size(); ++k) {
+        const ShapeRef& ref = op.geometry[k];
+        const ModelEntry* entry = doc.project().findModel(ref.modelId);
+        const cad::Model* model = doc.model(ref.modelId);
+        if (ref.type != cad::SubShapeType::Face || ref.side != GeometrySide::Default || !entry ||
+            !model) {
+            continue;
+        }
+        if (const auto index = cad::matchSubShape(*model, ref.type, ref.signature, ref.index)) {
+            picked[ref.modelId].emplace_back(k, *index);
+        }
+    }
+    for (const auto& [modelId, items] : picked) {
+        const cad::Model& model = requireModel(doc, modelId);
+        const Transform3 toWcs = modelToWcs(*doc.project().findModel(modelId), setup);
+        std::vector<int> faces;
+        for (const auto& item : items) {
+            faces.push_back(item.second);
+        }
+        const Vec3 axis = toWcs.linear().transpose() * Vec3::UnitZ();
+        for (const cad::FloorWalls& floor : cad::floorWalls(model, faces, axis)) {
+            if (floor.runs.empty()) {
+                continue; // nothing rises from it: cut around, as a whole
+            }
+            for (const auto& [item, face] : items) {
+                if (std::find(floor.faces.begin(), floor.faces.end(), face) != floor.faces.end()) {
+                    taken[item] = true;
+                }
+            }
+            // The floor itself, to tell the side of a wall it is on.
+            geom2d::Regions area;
+            for (const int f : floor.faces) {
+                area = geom2d::unite(area, cad::faceOutline(model, f, toWcs, tol).regions, {tol});
+            }
+            std::vector<geom2d::Polyline> closed;
+            std::vector<geom2d::Polyline> open;
+            double z = std::numeric_limits<double>::infinity();
+            for (const std::vector<int>& run : floor.runs) {
+                for (cad::EdgeChain& chain : cad::edgeChains(model, run, toWcs, tol)) {
+                    z = std::min(z, chain.z);
+                    (chain.path.isClosed() ? closed : open).push_back(std::move(chain.path));
+                }
+            }
+            std::vector<geom2d::Polyline> walls = closed;
+            walls.insert(walls.end(), open.begin(), open.end());
+            // Around the floor (the largest loop, where the floor is inside it), or a boss on it.
+            const auto floorInside = [&](const geom2d::Polyline& loop) {
+                geom2d::Polyline ccw = loop;
+                if (!ccw.isCounterClockwise()) {
+                    ccw.reverse();
+                }
+                const auto& v = ccw.vertices();
+                // Just inside the middle of its first segment.
+                const Vec2 a = v[0].p;
+                const Vec2 b = v[1 % v.size()].p;
+                Vec2 mid = 0.5 * (a + b);
+                Vec2 t = (b - a).normalized();
+                if (const auto arc = geom2d::arcFromBulge(a, b, v[0].bulge)) {
+                    mid = arc->pointAt(0.5);
+                    const Vec2 radial = (mid - arc->center).normalized();
+                    t = arc->sweep > 0.0 ? Vec2(-radial.y(), radial.x())
+                                         : Vec2(radial.y(), -radial.x());
+                }
+                const Vec2 in = mid + 5.0 * tol * Vec2(-t.y(), t.x());
+                return std::any_of(area.begin(), area.end(),
+                                   [&](const geom2d::Region& r) { return r.contains(in, tol); });
+            };
+            std::vector<geom2d::Polyline> around;
+            std::vector<geom2d::Polyline> bosses;
+            for (geom2d::Polyline& loop : closed) {
+                const bool inside = floorInside(loop);
+                if (!loop.isCounterClockwise()) {
+                    loop.reverse();
+                }
+                (inside ? around : bosses).push_back(std::move(loop));
+            }
+            const auto outline = [&](geom2d::Regions regions) {
+                cad::FaceOutline o;
+                o.regions = std::move(regions);
+                o.z = z;
+                return o;
+            };
+            // Walled all round: the outline and the bosses inside it, as one region.
+            for (geom2d::Polyline& outer : around) {
+                geom2d::Region region{std::move(outer), {}};
+                std::erase_if(bosses, [&](const geom2d::Polyline& boss) {
+                    if (!region.outer.contains(boss.vertices().front().p, tol)) {
+                        return false;
+                    }
+                    geom2d::Polyline hole = boss;
+                    hole.reverse();
+                    region.holes.push_back(std::move(hole));
+                    return true;
+                });
+                out.closed.push_back({outline({std::move(region)}), GeometrySide::Inside});
+            }
+            if (!bosses.empty()) {
+                geom2d::Regions regions;
+                for (geom2d::Polyline& boss : bosses) {
+                    regions.push_back({std::move(boss), {}});
+                }
+                out.closed.push_back({outline(std::move(regions)), GeometrySide::Outside, walls});
+            }
+            for (geom2d::Polyline& path : open) {
+                // The side the floor is on, just off the middle of the first segment.
+                const auto& v = path.vertices();
+                Vec2 mid = 0.5 * (v[0].p + v[1].p);
+                Vec2 t = (v[1].p - v[0].p).normalized();
+                if (const auto arc = geom2d::arcFromBulge(v[0].p, v[1].p, v[0].bulge)) {
+                    mid = arc->pointAt(0.5);
+                    const Vec2 radial = (mid - arc->center).normalized();
+                    t = arc->sweep > 0.0 ? Vec2(-radial.y(), radial.x())
+                                         : Vec2(radial.y(), -radial.x());
+                }
+                const Vec2 probe = mid + 5.0 * tol * Vec2(-t.y(), t.x());
+                strategies::OpenContour contour;
+                contour.path = std::move(path);
+                contour.left = std::any_of(area.begin(), area.end(), [&](const geom2d::Region& r) {
+                    return r.contains(probe, tol);
+                });
+                out.open.push_back({std::move(contour), z, walls});
+            }
+        }
+    }
+    return out;
+}
+
 ContourSelection contourOutlines(const Document& doc, const Setup& setup, const Operation& picked,
                                  double tol, bool byHeight) {
     if (picked.geometry.empty()) {
@@ -951,11 +1095,24 @@ ContourSelection contourOutlines(const Document& doc, const Setup& setup, const 
         }
         groups.push_back({level, ContourOutline{outline, side}});
     };
+    // A 2D contour's picked floors: the walls that rise from them (a chamfer has edges only).
+    std::vector<bool> taken(op.geometry.size(), false);
+    if (!byHeight) {
+        ContourSelection floors = floorWallContours(doc, setup, op, tol, taken);
+        for (ContourOutline& o : floors.closed) {
+            if (o.walls.empty()) {
+                add(o.outline, o.side); // walled all round: joined to the others as its face was
+            } else {
+                selection.closed.push_back(std::move(o));
+            }
+        }
+        std::move(floors.open.begin(), floors.open.end(), std::back_inserter(selection.open));
+    }
     // Edges by model, side and (chamfers) height: each group chains into closed loops.
     std::map<std::tuple<Uuid, GeometrySide, long long>, std::vector<int>> edges;
     for (std::size_t k = 0; k < op.geometry.size(); ++k) {
         const ShapeRef& ref = op.geometry[k];
-        if (open[k]) {
+        if (open[k] || taken[k]) {
             continue;
         }
         if (ref.type == cad::SubShapeType::Face) {
@@ -3955,11 +4112,23 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
             }
             cp.start = (modelToWcs(*entry, setup) * op.startPoint->signature.centroid).head<2>();
         }
+        // The leads keep off the whole part, not only the outline followed (DL-0151).
+        if (setup.modelId && project.findModel(*setup.modelId)) {
+            const auto part = std::make_shared<strategies::DropCutter>(
+                partMeshInWcs(doc, setup, 0.005),
+                strategies::contourPartCutter(*tool, cp.stockToLeaveXY));
+            const double under = part->bounds().min.z() - 1.0;
+            cp.partTip = [part, under](const Vec2& q) {
+                return part->drop(q, under);
+            };
+        }
         // One pass per side, each from the clearance height, then each open contour.
         const strategies::ContourSide operationSide = cp.side;
         const auto& closed = outlines.closed;
         for (std::size_t k = 0; k < closed.size(); ++k) {
             cp.side = sideOf(closed[k].side, operationSide);
+            cp.geometryZ = closed[k].outline.z;
+            cp.walls = closed[k].walls;
             appendPass(tp,
                        strategies::contour(closed[k].outline.regions, hv.top.value_or(stock.top),
                                            hv.bottom.value_or(closed[k].outline.z), cp, ctx),
@@ -3969,6 +4138,8 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
             joinedOpen(outlines.open, cp.direction, ctx.chordTolerance);
         for (std::size_t k = 0; k < open.size(); ++k) {
             const OpenOutline& o = open[k];
+            cp.geometryZ = o.z;
+            cp.walls = o.walls;
             appendPass(tp,
                        strategies::openContour(o.contour, hv.top.value_or(stock.top),
                                                hv.bottom.value_or(o.z), cp, ctx),
@@ -5710,6 +5881,7 @@ std::vector<ContourRun> contourRuns(const Document& doc, const Setup& setup, con
             const strategies::ChamferParams ch = strategies::chamferParams(op.parameters);
             cp.side = ch.side;
             cp.direction = ch.direction;
+            cp.keepLines = false;
             if (milling) {
                 try {
                     radius =
@@ -5749,12 +5921,14 @@ std::vector<ContourRun> contourRuns(const Document& doc, const Setup& setup, con
         const strategies::ContourSide operationSide = cp.side;
         for (const ContourOutline& o : selection.closed) {
             cp.side = sideOf(o.side, operationSide);
+            cp.walls = o.walls;
             add(strategies::contourPreview(o.outline.regions, cp, radius, tol), o.outline.z);
         }
         // A contour cuts open contours in line as one (#151); a chamfer each on its own.
         const std::vector<OpenOutline> open =
             chamfer ? selection.open : joinedOpen(selection.open, cp.direction, tol);
         for (const OpenOutline& o : open) {
+            cp.walls = o.walls;
             add(strategies::openContourPreview(o.contour, cp, radius, tol), o.z);
         }
         return runs;

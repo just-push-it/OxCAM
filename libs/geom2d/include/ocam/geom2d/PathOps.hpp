@@ -17,6 +17,11 @@ namespace ocam::geom2d {
 /// into G2/G3-friendly geometry. See docs/design-log/0010.
 Polyline fitArcs(const std::vector<Vec2>& points, bool closed, double tolerance);
 
+/// As fitArcs, but a line replaces only points that lie in line with each other, to the rounding of
+/// an offset: a straight wall keeps its own ends and direction, where fitArcs runs its line on into
+/// the corner next to it by up to the tolerance. Curves that are no arcs keep more of their points.
+Polyline fitArcsKeepingLines(const std::vector<Vec2>& points, bool closed, double tolerance);
+
 struct ClosestPoint {
     std::size_t segment = 0; ///< Segment index (from vertex `segment` to the next).
     double t = 0.0;          ///< Parameter along the segment in [0, 1] (arc length fraction).

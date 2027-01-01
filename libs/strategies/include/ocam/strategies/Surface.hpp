@@ -55,6 +55,11 @@ private:
     double tanHalf_ = 1.0;   ///< Cone: tan(half point angle).
 };
 
+/// The tool `ContourParams::partTip` is for, with the contour's radial stock to leave: a little
+/// smaller than `tool`, so that what it only touches does not count, and than that by what a
+/// negative stock cuts into the walls.
+Cutter contourPartCutter(const tooling::Tool& tool, double stockToLeaveXY);
+
 /// Where the tool touches the part at one position (DL-0129).
 struct ToolContact {
     double tip = 0.0;          ///< The tool's tip height, as DropCutter::drop.

@@ -735,6 +735,42 @@ TopoDS_Shape postsPocket() {
     return fuse(s, zCylinder(kLargeX, kLargeY, kLargeDiameter, kFloorZ - 1.0, kHeight));
 }
 
+TopoDS_Shape contourIsland() {
+    using namespace contour_walls;
+    const TopoDS_Shape pocket =
+        cut(box(Vec3(0, 0, 0), Vec3(kLength, kWidth, kTop)),
+            roundVerticalEdges(box(Vec3(kPocketX0, kPocketY0, kFloor),
+                                   Vec3(kPocketX1, kPocketY1, kTop + kOvershoot)),
+                               kCornerRadius));
+    return fuse(pocket, zCylinder(kIsland[0], kIsland[1], 2 * kIslandRadius, kFloor - 1.0, kTop));
+}
+
+TopoDS_Shape contourStep() {
+    using namespace contour_walls;
+    return fuse(box(Vec3(0, 0, 0), Vec3(kLength, kWidth, kFloor)),
+                box(Vec3(kStepX, kStepY, kFloor - 1.0), Vec3(kLength, kWidth, kTop)));
+}
+
+TopoDS_Shape contourBosses() {
+    using namespace contour_walls;
+    TopoDS_Shape s = box(Vec3(0, 0, 0), Vec3(kLength, kWidth, kFloor));
+    for (const auto& at : {kBossA, kBossB}) {
+        s = fuse(s, zCylinder(at[0], at[1], 2 * kBossRadius, kFloor - 1.0, kTop));
+    }
+    return s;
+}
+
+TopoDS_Shape contourRooms() {
+    using namespace contour_walls;
+    const double top = kTop + kOvershoot;
+    TopoDS_Shape s = box(Vec3(0, 0, 0), Vec3(kLength, kWidth, kTop));
+    s = cut(s, box(Vec3(kPocketX0, kPocketY0, kFloor), Vec3(kRoomX1, kPocketY1, top)));
+    s = cut(s, box(Vec3(kRoomX2, kPocketY0, kFloor), Vec3(kPocketX1, kPocketY1, top)));
+    // The passage's floor stays a face of its own, as in many STEP files.
+    return cut(s, box(Vec3(kRoomX1, 0.5 * (kWidth - kNarrow), kFloor),
+                      Vec3(kRoomX2, 0.5 * (kWidth + kNarrow), top)));
+}
+
 TopoDS_Shape recessBoss() {
     using namespace recess_boss;
     TopoDS_Shape s =
@@ -1257,6 +1293,10 @@ int main(int argc, char** argv) {
         write(holeEnds(), "hole_ends.step");
         write(stackedPlates(), "stacked_plates.step");
         write(recessBoss(), "recess_boss.step");
+        write(contourIsland(), "contour_island.step");
+        write(contourStep(), "contour_step.step");
+        write(contourBosses(), "contour_bosses.step");
+        write(contourRooms(), "contour_rooms.step");
         write(steppedPockets(), "stepped_pockets.step");
         write(openPockets(), "open_pockets.step");
         write(steppedShaft(), "shaft.step");

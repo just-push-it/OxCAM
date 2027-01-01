@@ -17,6 +17,7 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <filesystem>
 #include <regex>
@@ -148,7 +149,14 @@ TEST_CASE("a compensated contour without a lead line gouges in the simulation as
     // The lead-in arc brings the centre on to the wall before G41 comes on along it.
     Block b;
     b.set("compensation", "control");
+    b.set("lead_length", 0.0);
     const SetupSimulation sim = b.simulate();
+    for (const std::size_t k : {2, 3}) {
+        const auto& warnings = sim.operations[k].toolpath.warnings;
+        CHECK(std::any_of(warnings.begin(), warnings.end(), [](const std::string& w) {
+            return w.find("Lead line length is 0") != std::string::npos;
+        }));
+    }
     CHECK(sim.comparison->hasGouges());
     // At the leads only: far less than the tool's radius all the way round.
     const double allRound = 2.0 * (kLength + kWidth) * 3.0 * kHeight;
@@ -482,6 +490,14 @@ TEST_CASE("a lead line across a pocket is shortened, and every mill post takes i
     Block b;
     b.set("compensation", "control");
     b.set("lead_length", kPocketWidth - 3.3 - 1.5);
+    // From the middle of the long wall. Automatic would start where the whole line fits, along the
+    // pocket (DL-0151).
+    ::ocam::test::edit(b.doc).modify("start on the long wall", [&](Project& p) {
+        ShapeRef start{b.modelId, cad::SubShapeType::Vertex, 1, {}};
+        start.signature.centroid =
+            Vec3(kPocketX + 0.5 * kPocketLength, kPocketY, kHeight - kPocketDepth);
+        p.findOperation(b.wall)->startPoint = start;
+    });
     CHECK_FALSE(b.simulate().comparison->hasGouges());
     const auto program =
         generateToolpath(b.doc, *b.doc.project().findSetup(b.setupId),

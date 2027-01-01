@@ -240,6 +240,21 @@ ParamDef contourLeadRadius() {
     return d;
 }
 
+/// A 2D contour's lead line: none, but with In control as long as the offset needs to come on
+/// beside the wall.
+ParamDef contourLeadLength() {
+    const auto value = [](const tooling::Tool& t, const Json& parameters) {
+        const bool control =
+            parameters.is_object() && parameters.value("compensation", Json()) == Json("control");
+        return control ? kControlLeadShare * toolDiameter(t) : 0.0;
+    };
+    ParamDef d = fromTool(length("lead_length", "Lead line length", 0.0, 0.0, 100.0,
+                                 "Straight approach before the lead arc"),
+                          [value](const tooling::Tool& t) { return value(t, Json()); });
+    d.toolDefaultWith = value;
+    return d;
+}
+
 /// A 3D finishing operation's leads (DL-0094): a horizontal lead-in on constant-Z loops
 /// (`horizontalIn`), a vertical lead-in, a horizontal and a vertical lead-out.
 std::vector<ParamDef> finishLeadParams(bool horizontalIn) {
@@ -451,8 +466,7 @@ std::vector<StrategyInfo> buildStrategies() {
            {},
            "Repeat the final pass at full depth to clean up what tool deflection left"},
           contourLeadRadius(),
-          length("lead_length", "Lead line length", 0.0, 0.0, 100.0,
-                 "Straight approach before the lead arc"),
+          contourLeadLength(),
           verticalLeadIn(),
           verticalLeadOut(),
           choice("direction", "Direction", kDirections, "climb", kDirection),
@@ -466,7 +480,8 @@ std::vector<StrategyInfo> buildStrategies() {
                  "follows the wall with G41/G42, so wear can be adjusted on the machine"),
           flag("tabs", "Holding tabs", false,
                "Bridges left uncut along each closed outline, so the part stays attached to the "
-               "stock. The tool goes over them on the passes below their top, at the cut feed"),
+               "stock. The tool goes over them on the passes below their top, at the cut feed, and "
+               "straight down beside a square one at the plunge feed"),
           when(choice("tab_placement", "Tab placement",
                       {{"count", "By count"}, {"spacing", "By spacing"}}, "count",
                       "By count: the same number of tabs on every outline. By spacing: the "
@@ -2039,7 +2054,7 @@ PlungeParams plungeParams(const Json& values, const tooling::Tool& tool,
     return p;
 }
 
-ContourParams contourParams(const Json& values, const tooling::Tool& /*tool*/,
+ContourParams contourParams(const Json& values, const tooling::Tool& tool,
                             const tooling::CuttingPreset* preset) {
     const ParamReader r(*findStrategy("contour2d"), values);
     ContourParams p; // the side is each outline's (flipped per outline, else automatic)
@@ -2052,7 +2067,9 @@ ContourParams contourParams(const Json& values, const tooling::Tool& /*tool*/,
     if (r.isSet("lead_radius")) {
         p.leadRadius = r.number("lead_radius");
     }
-    p.leadLength = r.number("lead_length");
+    p.leadLength = r.isSet("lead_length")
+                       ? r.number("lead_length")
+                       : r.info().find("lead_length")->valueFromTool(tool, values);
     if (r.isSet("vertical_lead_in")) {
         p.verticalLeadIn = r.number("vertical_lead_in");
     }
