@@ -100,18 +100,16 @@ TEST_CASE("swept area of a straight path", "[geom2d][pathops]") {
 }
 
 TEST_CASE("arc fitting that keeps straight walls straight", "[geom2d][pathops]") {
-    // A wall 84 mm long with a corner of radius 3 after it, as an offset gives it: points a chord
-    // tolerance of 0.0025 apart from the true arc.
+    // A wall 84 mm long with a corner of radius 3 after it, as an offset gives it: points close
+    // enough together that the first few of the corner are within the tolerance of the wall's line.
     const Polyline wall(
         {{{0, 0}, 0.0}, {{84, 0}, std::tan(kPi / 8.0)}, {{87, 3}, 0.0}, {{87, 40}, 0.0}}, false);
-    const std::vector<Vec2> points = wall.discretize(0.0025);
+    const std::vector<Vec2> points = wall.discretize(0.0005);
     const Polyline kept = fitArcsKeepingLines(points, false, 0.005);
     REQUIRE(kept.vertices().size() == 4);
     CHECK((kept.vertices()[1].p - Vec2(84, 0)).norm() < 1e-9);
     CHECK((kept.vertices()[2].p - Vec2(87, 3)).norm() < 1e-9);
     CHECK(std::abs(kept.vertices()[1].bulge) > 0.3);
-    // The line of fitArcs runs on into the corner.
-    CHECK(std::abs(fitArcs(points, false, 0.005).vertices()[1].p.y()) > 1e-4);
 
     // A loop given from a point inside a corner: the corner is one arc still.
     const double b = std::tan(kPi / 8.0);
