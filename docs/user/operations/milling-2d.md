@@ -95,12 +95,18 @@ part, nothing is cut. Floor faces that touch count as one floor. A face with no 
 if you had picked that edge: pocket walls are cut from inside, outside walls from outside, and
 walls that meet make one contour. A face that is neither flat nor a wall (a draft or a fillet)
 is refused; pick the floor, the walls or the edges along the foot instead. Each
-closed outline is cut on its side away from the part; the gear button on its row reverses it. A floor
-with its side reversed there is cut along its whole outline, on that side.
+closed outline is cut on its side away from the part, also with another outline around it: a bore picked
+with the pocket it is in is cut from inside. The gear button on its row reverses it. A floor with its
+side reversed there is cut along its whole outline, on that side.
 Open contours (picked in **Open** mode) run on their left or right, with an extension past each
 end. **Start point** on the Geometry tab sets where the lead-in goes in. On **Automatic** a closed
 outline starts where its leads fit at the size set, clear of the rest of the part. Top defaults to the top
 of the part, Bottom to the selected faces or edges.
+
+With walls, edges or floors at different heights, Bottom at **Selected geometry** is each one's own
+bottom, and its offset moves them all by the same amount. The Heights tab shows the lowest. Any other
+Bottom is one height that everything selected is cut to. Top is the same for all of them: step downs go
+from it to each bottom, and holding tabs are measured up from each bottom.
 
 | Parameter | Default | What it does |
 |---|---|---|

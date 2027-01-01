@@ -23,6 +23,13 @@ the GitHub release takes its notes from it, so every release needs its section b
 - **Beside a square tab the tool goes down at the plunge feed** (#656). It went down at the cut feed
 - **A 2D contour cuts straight walls exactly straight** (#656). They ran up to 0.005 mm off toward the next
   corner, and the vertical lead arcs beside them came out as about 20 short lines. They are now one G2 or G3
+- **A 2D contour with Bottom on Selected geometry cuts each wall, edge or floor to its own bottom** (#661),
+  and the offset moves them all by the same amount, as in a 2D pocket. It cut everything to the deepest one,
+  into the shallower floors. Any other Bottom is still one depth for everything
+- **2D contour outlines inside one another are each cut on their own side** (#661). A bore picked with the
+  pocket around it was cut as a boss, and a boss picked with the part's outside was skipped
+- **Pocket walls with a radius at the foot are cut from inside** (#661). A 2D contour cut a trench round the
+  outside of the pocket
 
 ## 0.6.0
 
