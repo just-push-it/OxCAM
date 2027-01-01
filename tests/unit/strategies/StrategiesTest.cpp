@@ -1882,11 +1882,16 @@ TEST_CASE("contour: vertical leads are beyond the lead line with G41/G42 (DL-014
             const auto none = cut();
             CHECK(leadHeight(none, FeedClass::LeadIn) == 0.0);
             CHECK(leadHeight(none, FeedClass::LeadOut) == 0.0);
-            CHECK(none.warnings ==
-                  std::vector<std::string>{"vertical leads need a Lead line length"});
+            std::vector<std::string> expected;
+            if (mode == CompensationMode::Control) { // the wall is cut as it comes on (DL-0151)
+                expected = {"Lead line length is 0: In control cuts into the wall where the "
+                            "compensation comes on"};
+            }
             p.verticalLeadIn = 0.0;
             p.verticalLeadOut = 0.0;
-            CHECK(cut().warnings.empty()); // none asked for
+            CHECK(cut().warnings == expected); // none asked for
+            expected.push_back("vertical leads need a Lead line length");
+            CHECK(none.warnings == expected);
             p.verticalLeadOut.reset();
             // 0 is none.
             p.leadLength = 5.0;
