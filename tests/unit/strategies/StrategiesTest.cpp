@@ -958,8 +958,13 @@ void checkTabsUncut(const toolpath::Toolpath& tp, const std::vector<TabRun>& run
     Vec3 pos = tp.start;
     for (const auto& m : tp.moves) {
         if (m.kind != MoveKind::Rapid) {
-            const auto pts =
-                m.isArc() ? toolpath::sampleArc(pos, m, 0.002) : std::vector<Vec3>{pos, m.end};
+            auto pts = m.isArc() ? toolpath::sampleArc(pos, m, 0.002) : std::vector<Vec3>{pos};
+            if (!m.isArc()) {
+                const int n = std::max(1, static_cast<int>(std::ceil((m.end - pos).norm() / 0.5)));
+                for (int k = 1; k <= n; ++k) {
+                    pts.push_back(pos + (m.end - pos) * (static_cast<double>(k) / n));
+                }
+            }
             for (const Vec3& q : pts) {
                 if (q.z() >= top - 1e-9) {
                     continue;
@@ -1005,6 +1010,56 @@ TEST_CASE("contour tabs: wide ones do not leave out a wall cut in open runs",
     const auto with = contour(part, 0.0, -10.0, p, h.context());
     REQUIRE_FALSE(cutPassesAt(without, -10.0).empty());
     CHECK(with.moves == without.moves);
+}
+
+TEST_CASE("contour tabs: a pass cut in open runs off another wall leaves them too",
+          "[strategies][contour][tabs]") {
+    Harness h(tooling::makeFlatEndMill(1, 10, 25, 70));
+    const double r = 5.0;
+    const geom2d::Regions part{rect(0, 0, 50, 30)};
+    ContourParams p;
+    p.stepDown = 4.0;
+    p.tabs.enabled = true;
+    p.tabs.count = 4;
+    p.tabs.width = 4.0;
+    p.tabs.height = 3.0;
+    for (const TabShape shape : {TabShape::Square, TabShape::Triangle}) {
+        for (const CompensationMode mode : {CompensationMode::Computer, CompensationMode::Wear}) {
+            p.tabs.shape = shape;
+            p.compensation = mode;
+            p.leadLength = mode == CompensationMode::Wear ? 2.0 : 0.0;
+            p.walls.clear();
+            p.passes = 1;
+            p.springPass = false;
+            const auto tabs = runsAt(contour(part, 0.0, -10.0, p, h.context()), -7.0);
+            REQUIRE(tabs.size() == 4);
+            // Another wall 12 mm off the right side: room for the last pass and not for the one
+            // 4 mm farther out. Its length and place move the ends of the open run along the
+            // outline, onto and beside the tabs.
+            p.passes = 2;
+            p.passSpacing = 4.0;
+            p.springPass = true;
+            for (double y = -12.0; y <= 42.0; y += 2.0) {
+                INFO("wall at " << y << (shape == TabShape::Square ? ", square" : ", triangle"));
+                p.walls = {part.front().outer,
+                           geom2d::Polyline({{{62, y}, 0.0}, {{62, y + 1.0}, 0.0}}, false)};
+                const auto tp = contour(part, 0.0, -10.0, p, h.context());
+                checkTabsUncut(tp, tabs, r, 4.0, -10.0, 3.0, shape == TabShape::Triangle);
+                CHECK(std::none_of(tp.warnings.begin(), tp.warnings.end(), [](const auto& w) {
+                    return w.find("holding tabs") != std::string::npos;
+                }));
+                // The outer pass still goes to the floor between the tabs.
+                CHECK(std::any_of(tp.moves.begin(), tp.moves.end(), [](const auto& m) {
+                    return m.feedClass == FeedClass::Cut && m.end.x() < -8.9 && m.end.z() < -9.999;
+                }));
+                for (const auto& m : tp.moves) {
+                    if (m.kind != MoveKind::Rapid && m.feedClass == FeedClass::Cut) {
+                        CHECK(m.feedRate == h.feeds.cut);
+                    }
+                }
+            }
+        }
+    }
 }
 
 TEST_CASE("contour tabs: the tool goes over them on the lowest levels",

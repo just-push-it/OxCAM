@@ -230,13 +230,29 @@ void followPiece(toolpath::PathBuilder& b, const Polyline& loop, const LoopMeasu
 /// loop) at `tabTop`: straight up and down, or on ramps `ramp` long that start on the floor
 /// `floorZ` (the tool meets them where they reach z). Every move is at the cut feed, but straight
 /// down into what the tab's side leaves uncut at the plunge feed (both the user's, ADR-0004).
+/// An open run's spans may reach past its ends: it starts and ends over those, `startZ` high.
 void followOverTabs(toolpath::PathBuilder& b, const Polyline& loop, const LoopMeasure& m,
                     const std::vector<std::pair<double, double>>& spans, double z, double floorZ,
-                    double tabTop, double ramp, const Feeds& feeds) {
+                    double tabTop, double ramp, const Feeds& feeds, double startZ) {
     using toolpath::FeedClass;
     const double feedRate = feeds.cut;
     const Vec2 first = loop.vertices().front().p;
-    b.feed(Vec3(first.x(), first.y(), z), FeedClass::Cut, feedRate);
+    b.feed(Vec3(first.x(), first.y(), startZ), FeedClass::Cut, feedRate);
+    // What of a stretch is on the path, and whether a step is.
+    const auto piece = [&](double from, double to, double z0, double z1) {
+        const double a = std::max(from, 0.0);
+        const double e = std::min(to, m.length);
+        const double slope = to > from ? (z1 - z0) / (to - from) : 0.0;
+        if (from >= 0.0 && to <= m.length) {
+            followPiece(b, loop, m, from, to, z0, z1, FeedClass::Cut, feedRate);
+        } else if (e > a) {
+            followPiece(b, loop, m, a, e, z0 + slope * (a - from), z0 + slope * (e - from),
+                        FeedClass::Cut, feedRate);
+        }
+    };
+    const auto on = [&](double at) {
+        return at >= 0.0 && at <= m.length;
+    };
     const double rise = tabTop - floorZ > 1e-12 ? ramp * (z - floorZ) / (tabTop - floorZ) : 0.0;
     double s = 0.0;
     for (const auto& [a, e] : spans) {
@@ -244,23 +260,87 @@ void followOverTabs(toolpath::PathBuilder& b, const Polyline& loop, const LoopMe
         const double up1 = a + ramp;
         const double down0 = e - ramp;
         const double down1 = e - rise;
-        followPiece(b, loop, m, s, up0, z, z, FeedClass::Cut, feedRate);
+        piece(s, up0, z, z);
         if (ramp > 0.0) {
-            followPiece(b, loop, m, up0, up1, z, tabTop, FeedClass::Cut, feedRate);
-        } else {
+            piece(up0, up1, z, tabTop);
+        } else if (on(up0)) {
             const Vec2 q = pointAt(loop, m, up0);
             b.feed(Vec3(q.x(), q.y(), tabTop), FeedClass::Cut, feedRate);
         }
-        followPiece(b, loop, m, up1, down0, tabTop, tabTop, FeedClass::Cut, feedRate);
+        piece(up1, down0, tabTop, tabTop);
         if (ramp > 0.0) {
-            followPiece(b, loop, m, down0, down1, tabTop, z, FeedClass::Cut, feedRate);
-        } else {
+            piece(down0, down1, tabTop, z);
+        } else if (on(down1)) {
             const Vec2 q = pointAt(loop, m, down1);
             b.feed(Vec3(q.x(), q.y(), z), FeedClass::Plunge, feeds.plunge);
         }
         s = down1;
     }
-    followPiece(b, loop, m, s, m.length, z, z, FeedClass::Cut, feedRate);
+    piece(s, m.length, z, z);
+}
+
+/// The height followOverTabs goes at arc length `at` on a pass at height z.
+double heightOverTabs(const std::vector<std::pair<double, double>>& spans, double at, double z,
+                      double floorZ, double tabTop, double ramp) {
+    double height = z;
+    for (const auto& [a, e] : spans) {
+        if (at > a && at < e) {
+            const double in = std::min(at - a, e - at);
+            const double share = ramp > 0.0 ? std::min(1.0, in / ramp) : 1.0;
+            height = std::max(height, floorZ + share * (tabTop - floorZ));
+        }
+    }
+    return height;
+}
+
+/// The most heightOverTabs gives from arc length `from` to `to`.
+double highestOverTabs(const std::vector<std::pair<double, double>>& spans, double from, double to,
+                       double z, double floorZ, double tabTop, double ramp) {
+    double height = z;
+    for (const auto& [a, e] : spans) {
+        const double at = std::clamp(0.5 * (a + e), from, to);
+        height = std::max(height, heightOverTabs({{a, e}}, at, z, floorZ, tabTop, ramp));
+    }
+    return height;
+}
+
+/// The tabs an open run of a closed outline's pass goes over (#656): what followOverTabs takes.
+struct RunTabs {
+    std::vector<std::pair<double, double>> spans; ///< Along the run; some past its ends.
+    double floorZ = 0.0;
+    double tabTop = 0.0;
+    double ramp = 0.0;
+    double inZ = 0.0; ///< The height of the leads, over a tab at the run's end or beside it.
+    double outZ = 0.0;
+};
+
+/// The stretches `halfSpan` either side of the `tabs` on the closed `loop`, along its open `run`:
+/// those that come within `reach` of it, sorted, the ones that overlap as one.
+std::vector<std::pair<double, double>> tabSpansOnRun(const Polyline& loop, const Polyline& run,
+                                                     const std::vector<Vec2>& tabs, double halfSpan,
+                                                     double reach) {
+    const LoopMeasure m = measure(loop);
+    const double length = measure(run).length;
+    const double from = arcLengthAt(loop, m, run.vertices().front().p);
+    std::vector<std::pair<double, double>> found;
+    for (const Vec2& q : tabs) {
+        const double at = arcLengthAt(loop, m, q) - from;
+        for (const double turn : {-m.length, 0.0, m.length}) {
+            if (at + turn + halfSpan > -reach && at + turn - halfSpan < length + reach) {
+                found.emplace_back(at + turn - halfSpan, at + turn + halfSpan);
+            }
+        }
+    }
+    std::sort(found.begin(), found.end());
+    std::vector<std::pair<double, double>> out;
+    for (const auto& span : found) {
+        if (!out.empty() && span.first <= out.back().second) {
+            out.back().second = std::max(out.back().second, span.second);
+        } else {
+            out.push_back(span);
+        }
+    }
+    return out;
 }
 
 /// The loops of one pass of a contour along the offset area `pathArea`, as they run from where
@@ -785,19 +865,21 @@ void warnSmallerLeads(toolpath::Toolpath& tp, const ContourParams& p, bool lead,
 /// arc is checked against it all along, and In control's lead lines are fitted to it
 /// (fitControlLeads, `otherwise` being what its refusal suggests).
 /// All of them keep off the whole part too (`p.partTip`), where the tool's centre goes.
+/// With `tabs` the run goes over them, its leads at their height where a tab is in their way.
 LeadsLost cutRun(toolpath::PathBuilder& b, const Polyline& path, double z, const RunLeads& want,
                  const ContourParams& p, const std::function<Vec2(const Vec2&)>& air,
                  const detail::LeadClear& outlineClear, const detail::LeadClear& outlineGouge,
                  const detail::LeadClear& outlineCentre, const detail::LeadClear& outlinePart,
                  const char* otherwise, const std::function<double(double)>& approach,
-                 double lineStep, double retract, const Feeds& feeds, double tol) {
+                 double lineStep, double retract, const Feeds& feeds, double tol,
+                 const RunTabs* tabs = nullptr) {
     using namespace detail;
     const Vec2 s = path.vertices().front().p;
     const Vec2 e = path.vertices().back().p;
     const Vec2 ts = startTangentOf(path);
     const Vec2 te = endTangent(path);
-    const LeadEnd atIn{Vec3(s.x(), s.y(), z), ts, air(ts)};
-    const LeadEnd atOut{Vec3(e.x(), e.y(), z), te, air(te)};
+    const LeadEnd atIn{Vec3(s.x(), s.y(), tabs ? tabs->inZ : z), ts, air(ts)};
+    const LeadEnd atOut{Vec3(e.x(), e.y(), tabs ? tabs->outZ : z), te, air(te)};
     constexpr double kOneStep = std::numeric_limits<double>::infinity();
     // In control the program runs on the contour, the tool's centre its radius beside it.
     const bool inControl = static_cast<bool>(outlineCentre);
@@ -889,7 +971,23 @@ LeadsLost cutRun(toolpath::PathBuilder& b, const Polyline& path, double z, const
                            (madeSmaller(out.vertical, wantedOut) &&
                             (!gouge || fitVertical(gouge, false) < wantedOut - 1e-9));
     enterByLead(b, atIn, in, retract, approach(in.vertical), feeds, tol);
-    b.follow(path, z, toolpath::FeedClass::Cut, feeds.cut);
+    if (tabs) {
+        const LoopMeasure m = measure(path);
+        const auto heightAt = [&](double at) {
+            return heightOverTabs(tabs->spans, at, z, tabs->floorZ, tabs->tabTop, tabs->ramp);
+        };
+        const double first = heightAt(0.0);
+        if (tabs->inZ > first) {
+            b.feed(Vec3(s.x(), s.y(), first), toolpath::FeedClass::Plunge, feeds.plunge);
+        }
+        followOverTabs(b, path, m, tabs->spans, z, tabs->floorZ, tabs->tabTop, tabs->ramp, feeds,
+                       first);
+        if (tabs->outZ > heightAt(m.length)) {
+            b.feed(atOut.at, toolpath::FeedClass::Cut, feeds.cut);
+        }
+    } else {
+        b.follow(path, z, toolpath::FeedClass::Cut, feeds.cut);
+    }
     leaveByLead(b, atOut, out, feeds.lead, tol);
     b.retractTo(retract);
     return lost;
@@ -1205,11 +1303,11 @@ toolpath::Toolpath contour(const geom2d::Regions& shape, double topZ, double bot
     }
 
     bool warnTabsEverywhere = false;
+    const double halfSpan = 0.5 * p.tabs.width + r;
     if (p.tabs.enabled) {
         // Holding tabs (DL-0080): placed along the final pass's loops, and at the same places on
         // the passes farther out, which cut the same slot. The tool centre stays up over the tab
         // width plus the tool diameter, so the tab is the full width where the tool's edge passes.
-        const double halfSpan = 0.5 * p.tabs.width + r;
         // Straight on (no lead arc), the vertical leads run along the loop itself either side
         // of its start.
         const double seamMargin =
@@ -1232,7 +1330,7 @@ toolpath::Toolpath contour(const geom2d::Regions& shape, double topZ, double bot
                     Loop* nearest = nullptr;
                     double best = std::numeric_limits<double>::infinity();
                     for (std::size_t i = 0; i < finalStart; ++i) {
-                        if (loops[i].pass != pass || loops[i].stretches) {
+                        if (loops[i].pass != pass) {
                             continue;
                         }
                         const double dist =
@@ -1345,8 +1443,9 @@ toolpath::Toolpath contour(const geom2d::Regions& shape, double topZ, double bot
         tp.warnings.push_back("the tabs reach the contour's top: nothing is cut where they are");
     }
 
-    if (p.tabs.enabled &&
-        std::any_of(loops.begin(), loops.end(), [](const Loop& l) { return bool(l.stretches); })) {
+    if (p.tabs.enabled && std::any_of(loops.begin(), loops.end(), [&](const Loop& l) {
+            return l.stretches && l.pass == p.passes - 1;
+        })) {
         tp.warnings.push_back("holding tabs are for closed outlines: none on an open contour");
     }
     for (std::size_t li = 0; li < levels.size(); ++li) {
@@ -1385,17 +1484,33 @@ toolpath::Toolpath contour(const geom2d::Regions& shape, double topZ, double bot
                 const detail::LeadClear gouge = [&](const Vec3& q) {
                     return anyContains(loop.centreArea, q.head<2>(), tol) == loop.allowedInside;
                 };
+                // An earlier pass off another wall goes over the last pass's tabs as the last pass
+                // does, and its leads are no deeper than the tabs they would meet.
+                const bool tabbed = loop.stretches && !loop.tabPoints.empty() && z < tabTop - 1e-9;
+                RunTabs over{{}, floorZ, tabTop, tabRamp, z, z};
                 const detail::LeadClear clear = [&](const Vec3& q) {
                     return gouge(q) && !anyContains(keep, q.head<2>(), 0.0);
                 };
                 const auto approach = [&](double vertical) {
-                    return (li == 0 ? topZ : std::min(topZ, levels[li - 1] + vertical)) +
+                    return (li == 0
+                                ? topZ
+                                : std::min(topZ, std::max(levels[li - 1], over.inZ) + vertical)) +
                            ctx.heights.entry();
                 };
                 for (const Polyline& run : *runs) {
+                    if (tabbed) {
+                        const double reach = runLeads.reach();
+                        const double length = measure(run).length;
+                        over.spans = tabSpansOnRun(loop.path, run, loop.tabPoints, halfSpan, reach);
+                        over.inZ =
+                            highestOverTabs(over.spans, -reach, 0.0, z, floorZ, tabTop, tabRamp);
+                        over.outZ = highestOverTabs(over.spans, length, length + reach, z, floorZ,
+                                                    tabTop, tabRamp);
+                    }
                     const LeadsLost lost =
                         cutRun(b, run, z, runLeads, p, airSide, clear, gouge, centreClear,
-                               partClear, kOtherStart, approach, lineStep, retract, ctx.feeds, tol);
+                               partClear, kOtherStart, approach, lineStep, retract, ctx.feeds, tol,
+                               tabbed ? &over : nullptr);
                     warnShorterLines(tp, lost.control, p.leadLength);
                     if (lost.lead && !warnedLead) {
                         tp.warnings.push_back("lead-in/out removed where it would gouge the part");
@@ -1437,7 +1552,7 @@ toolpath::Toolpath contour(const geom2d::Regions& shape, double topZ, double bot
             detail::enterByLead(b, leads.at, leads.in, retract, approachZ, ctx.feeds, tol);
             if (overTabs) {
                 followOverTabs(b, loop.path, measure(loop.path), loop.tabSpans, z, floorZ, tabTop,
-                               tabRamp, ctx.feeds);
+                               tabRamp, ctx.feeds, z);
             } else {
                 b.follow(loop.path, z, FeedClass::Cut, ctx.feeds.cut);
             }

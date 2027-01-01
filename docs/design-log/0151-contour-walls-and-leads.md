@@ -42,12 +42,14 @@ other places clear of the tabs are tried.
 around each by the face on the other side: a wall where that face goes up (a wall, a draft, a fillet at the
 foot), open otherwise. Then
 
-- a wall all round is a closed outline cut inside, with the bosses standing in it as islands;
+- a wall all round is a closed outline cut inside, with the bosses in it as islands;
 - bosses on a floor that is open somewhere are closed outlines cut outside;
 - other walls are open contours, with the tool on the floor's side.
 
 On a floor open somewhere, each pass is cut only where it keeps its distance from all of that floor's walls
-(`ContourParams::walls`), so the tool does not enter a passage it does not fit in. A face with nothing
+(`ContourParams::walls`), so the tool does not enter a passage it does not fit in. A closed outline whose
+last pass runs all round keeps its holding tabs then too: an earlier pass cut in stretches goes over the
+same tabs (DL-0080). Where a stretch ends on or beside a tab, its leads are at the tab's height. A face with nothing
 rising from it, and one facing down, are cut around as before. So is a face with a side of its own from the
 gear button: the side is the whole outline's.
 
