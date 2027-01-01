@@ -133,7 +133,8 @@ private:
     /// A click in this window or one of its dialogs, menus or docks outside the 3D view (#275):
     /// pressing outside the view and the property panel ends picking an operation's geometry as
     /// Done does, and once the click is handled (what it does may use the view's selection) the
-    /// view's selection is cleared. Clicks in the view, or in a menu it opens, change nothing;
+    /// view's selection is cleared, and so is the geometry list's unless the click was in the list
+    /// or a contour's settings (#665). Clicks in the view, or in a menu it opens, change nothing;
     /// nor does opening a menu, the right button's included, only choosing one of its actions.
     /// `at` is the global position.
     void clickOutsideView(QWidget* target, bool press, Qt::MouseButton button, const QPointF& at);

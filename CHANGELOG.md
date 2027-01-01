@@ -24,6 +24,12 @@ the GitHub release takes its notes from it, so every release needs its section b
 - **A 2D contour cuts straight walls exactly straight** (#656). They ran up to 0.005 mm off toward the next
   corner, and the vertical lead arcs beside them came out as about 20 short lines. They are now one G2 or G3
 
+### Fixes
+
+- **A row selected on an operation's Geometry tab stays highlighted on the model** (#665). Its edges or
+  faces lit up only while the mouse button was down. They now stay lit while the row is selected, several
+  rows included, until you click elsewhere or open another tab or operation
+
 ## 0.6.0
 
 ### Toolpath Changes
