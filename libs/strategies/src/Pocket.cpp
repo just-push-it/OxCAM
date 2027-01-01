@@ -20,6 +20,7 @@
 #include <functional>
 #include <iterator>
 #include <limits>
+#include <map>
 #include <numeric>
 #include <optional>
 
@@ -1824,6 +1825,14 @@ toolpath::Toolpath zLevelRough(const geom3d::Mesh& part, const Regions& stockOut
     // What is cut: at each level, the pieces of allowed tool centres (which may leave the
     // stock by r + rim at open sides, never enter the forbidden area, and only go where they
     // reach material of the level), in the levels' order.
+    const auto centresFor = [&](const Plan& plan, const Regions& material) {
+        Regions centres =
+            geom2d::subtract(geom2d::offset(material, r + rim, clip), plan.forbidden, clip);
+        centres = geom2d::offset(geom2d::offset(centres, -noise, clip), noise, clip);
+        centres = thinned(centres, tol, false, clip);
+        std::erase_if(centres, [](const Region& piece) { return piece.area() < 1e-3; });
+        return centres;
+    };
     struct Item {
         std::size_t plan = 0;
         Region piece;
@@ -1838,12 +1847,7 @@ toolpath::Toolpath zLevelRough(const geom3d::Mesh& part, const Regions& stockOut
         if (plan.material.empty()) {
             continue;
         }
-        Regions centres =
-            geom2d::subtract(geom2d::offset(plan.material, r + rim, clip), plan.forbidden, clip);
-        centres = geom2d::offset(geom2d::offset(centres, -noise, clip), noise, clip);
-        centres = thinned(centres, tol, false, clip);
-        std::erase_if(centres, [](const Region& piece) { return piece.area() < 1e-3; });
-        for (Region& piece : centres) {
+        for (Region& piece : centresFor(plan, plan.material)) {
             items.push_back({pi, std::move(piece)});
             ++itemsLeft[pi];
         }
@@ -1942,14 +1946,172 @@ toolpath::Toolpath zLevelRough(const geom3d::Mesh& part, const Regions& stockOut
         }
         return tidy(standing);
     };
-    const auto clearedDownTo = [&](double z) {
-        Regions all;
-        for (const auto& [zc, regions] : cleared) {
+    // Those cut down to a height or further, kept for each height asked for and added to since.
+    struct ClearedTo {
+        std::size_t seen = 0; ///< How many of `cleared` are in, or not as deep.
+        Regions regions;
+    };
+    std::map<double, ClearedTo> clearedTo;
+    const auto clearedDownTo = [&](double z) -> const Regions& {
+        ClearedTo& all = clearedTo[z];
+        for (; all.seen < cleared.size(); ++all.seen) {
+            const auto& [zc, regions] = cleared[all.seen];
             if (zc <= z + 1e-9) {
-                all = geom2d::unite(all, regions, clip);
+                all.regions = geom2d::unite(all.regions, regions, clip);
             }
         }
-        return all;
+        return all.regions;
+    };
+    // Material over the top of the column a level is cut in. On plain stock, what the levels above
+    // could not take there: it stands to the top, and hops at the approach height went through it.
+    // (Not the film they leave along the walls: hops keep a cell off those.) In rest roughing, the
+    // in-process stock less what this operation's levels above have cut. (The in-process stock
+    // alone put the levels this operation had just cleared over every lower one, so no link at
+    // depth was clear there and the circles went round through the air.)
+    const auto standingOver = [&](const Plan& plan) {
+        if (!std::isfinite(plan.zAbove)) {
+            return Regions{};
+        }
+        if (zp.material) {
+            return restAbove(plan.zAbove, plan.partZone);
+        }
+        return tidy(geom2d::subtract(
+            geom2d::subtract(stockOutline, clearedDownTo(plan.columnTop), clip),
+            geom2d::offset(plan.partZone, 2.0 * clearingCell(r) + tol, clip), clip));
+    };
+    // The material standing at a level or above it, simplified to a tenth of the chord tolerance
+    // before it is grown by the tool's radius (here and below): the levels under this one cleared
+    // nearly the same outlines, and where they left the films along the walls (the pass along the
+    // walls off, #334), what stands of them came out with points micrometres apart, zigzagging.
+    // Grown with each of those points, each a corner, those outlines took most of the operation's
+    // time (a pocket with two posts: 2 minutes, against 9 s with the pass along the walls, #489).
+    const auto standingAt = [&](const Plan& plan) {
+        return detail::simplified(zp.material
+                                      ? restAbove(plan.z, plan.partZone)
+                                      : geom2d::subtract(stockOutline, clearedDownTo(plan.z), clip),
+                                  0.1 * tol, tol);
+    };
+    // How a level's material is cleared from a piece of its tool centres, but for what stands round
+    // it (next).
+    const auto clearingOf = [&](const Plan& plan, const Region& piece) {
+        LevelClearing in;
+        in.area = piece;
+        in.material = plan.material;
+        in.forbidden = plan.forbidden;
+        in.tallTop = topZ + ctx.heights.entry();
+        in.toolRadius = r;
+        in.stepover = stepover;
+        in.z = plan.z;
+        in.approachZ = plan.columnTop + ctx.heights.entry();
+        in.retract = retract;
+        // In rest roughing the in-process stock over the part's allowance (and the slack the
+        // part zone keeps) is nobody's material, of any height: entries beside the part come
+        // down from the retract height (a rapid to the approach height beside the dome grazed
+        // the stair the rough left, 0.09 mm deep).
+        if (zp.material) {
+            in.nearPartZ = retract;
+        }
+        in.climb = climb;
+        in.both = zp.direction == CutDirection::Both;
+        in.entry = zp.entry;
+        in.rampAngle = zp.rampAngle;
+        in.helixRadius = zp.helixRadius;
+        in.minHelixRadius = zp.minHelixRadius;
+        in.leadRadius = zp.leadRadius;
+        in.minPathRadius = zp.minPathRadius;
+        in.maxEngagement = zp.maxEngagement;
+        in.wallPass = zp.wallPass;
+        in.minPieceArea = zp.minPieceArea;
+        in.maxStayDown = zp.maxStayDown;
+        in.fullRetract = zp.fullRetract;
+        return in;
+    };
+    // Adds to it what stands round it: `above` at the level or above it, `over` above its column.
+    const auto surround = [&](LevelClearing& in, const Plan& plan, const Regions& above,
+                              const Regions& over) {
+        // Where the tool is clear of every material at or above this level it may plunge and
+        // start from; in rest roughing hops must also miss material above the level.
+        const Regions aboveReach = geom2d::offset(above, r + 0.5 * rim, clip);
+        in.air = geom2d::subtract(Regions{in.area}, aboveReach, clip);
+        // Around the piece, where nothing at or above the level and not the part is within the
+        // tool's reach: links may leave the piece there (around a part reaching the stock's
+        // edge, in the air beside the stock).
+        geom2d::Aabb2 around = in.area.bounds();
+        around.min -= Vec2::Constant(3.0 * r + 1.0);
+        around.max += Vec2::Constant(3.0 * r + 1.0);
+        in.travel = geom2d::subtract(
+            geom2d::subtract(Regions{{Polyline::rectangle(around.min, around.max), {}}},
+                             plan.forbidden, clip),
+            aboveReach, clip);
+        // Material at or above the level that is not this level's (left to a deeper level that
+        // runs later, standing over the slab): not on the clearing's grid, so links keep clear.
+        in.others =
+            tidy(geom2d::subtract(geom2d::subtract(above, in.material, clip), plan.partZone, clip));
+        in.standing =
+            geom2d::offset(detail::simplified(in.others, 0.1 * tol, tol), r + 0.5 * rim, clip);
+        if (zp.material) {
+            in.overhead = geom2d::offset(over, r + 0.5 * rim, clip);
+        } else if (!over.empty()) {
+            in.tall = geom2d::offset(detail::simplified(over, 0.1 * tol, tol), r + 0.5 * rim, clip);
+        }
+#if OCAM_DEV_TRACES
+        if (std::getenv("OCAM_CLEARING_DEBUG") != nullptr) {
+            std::fprintf(
+                stderr, "DBG item z %.3f top %.3f material %.1f piece %.1f air %.1f cleared %.1f\n",
+                plan.z, plan.columnTop, geom2d::totalArea(in.material), in.area.area(),
+                geom2d::totalArea(in.air), geom2d::totalArea(above));
+        }
+#endif
+    };
+    const auto clear = [&](const LevelClearing& in) {
+        ClearingReport report = clearLevelEngagement(b, in, ctx);
+        // A link at depth at a link feed of 0: refused now, not once every level is cut (#412).
+        refuseZeroLinkFeed(tp, linksChecked, ctx);
+        cutAnything = cutAnything || report.cutAnything;
+        if (report.noEntry && std::none_of(noEntry.begin(), noEntry.end(), [&](const Vec2& q) {
+                return (q - *report.noEntry).norm() < r; // the same area at another level
+            })) {
+            noEntry.push_back(*report.noEntry);
+        }
+        return report;
+    };
+    // Cut at a level, from it up to `top`.
+    const auto record = [&](const Plan& plan, double top, Regions cut) {
+        if (cut.empty()) {
+            return;
+        }
+        if (zp.material) {
+            restCuts.push_back({plan.z, top, std::move(cut)});
+        } else {
+            cleared.emplace_back(plan.z, std::move(cut));
+        }
+    };
+    // What the levels under one left standing in its column (too thin to chase, or with no room
+    // there for a cut within the limit) against material of its own that is worth a cut. Not what
+    // stands over the column too: that is deeper than a step down.
+    const auto leftAgainst = [&](const Plan& plan, const Regions& above, const Regions& over,
+                                 const LevelClearing& own) {
+        const double cell = clearingCell(r);
+        Regions under;
+        for (std::size_t li = 0; li < plans.size(); ++li) {
+            if (plans[li].z < plan.z - 1e-9) {
+                under.insert(under.end(), uncut[li].begin(), uncut[li].end());
+            }
+        }
+        // What of it still stands: as recorded and a cell further, for the film a level's pass
+        // along a wall leaves there. (Not told of the film, the tool met 41° where the limit was
+        // 37° in the corners of a pocket, and ended its cuts on it between two bosses, with a lift
+        // for each.)
+        under = geom2d::intersect(under, geom2d::offset(above, cell + tol, clip), clip);
+        if (under.empty()) {
+            return under;
+        }
+        under = tidy(geom2d::subtract(under, geom2d::unite(plan.partZone, over, clip), clip));
+        const Regions beside = geom2d::offset(detail::worthEntering(own, ctx), 2.0 * cell, clip);
+        std::erase_if(under, [&](const Region& stock) {
+            return geom2d::intersect({stock}, beside, clip).empty();
+        });
+        return under;
     };
     for (std::size_t n = 0; n < items.size(); ++n) {
         ctx.cancel.throwIfCancelled();
@@ -1979,117 +2141,52 @@ toolpath::Toolpath zLevelRough(const geom3d::Mesh& part, const Regions& stockOut
         }
         const Item& item = items[n];
         const Plan& plan = plans[item.plan];
-        const double z = plan.z;
-        const double approachZ = plan.columnTop + ctx.heights.entry();
-        const Regions& material = plan.material;
-        // Where the tool is clear of every material at or above this level it may plunge and
-        // start from; in rest roughing hops must also miss material above the level.
-        // Simplified to a tenth of the chord tolerance before it is grown by the tool's radius
-        // (here and below): the levels under this one cleared nearly the same outlines, and
-        // where they left the films along the walls (the pass along the walls off, #334), what
-        // stands of them came out with points micrometres apart, zigzagging. Grown with each of
-        // those points, each a corner, those outlines took most of the operation's time (a pocket
-        // with two posts: 2 minutes, against 9 s with the pass along the walls, #489).
-        const Regions above =
-            detail::simplified(zp.material ? restAbove(z, plan.partZone)
-                                           : geom2d::subtract(stockOutline, clearedDownTo(z), clip),
-                               0.1 * tol, tol);
-        const Regions aboveReach = geom2d::offset(above, r + 0.5 * rim, clip);
-        const Regions air = geom2d::subtract(Regions{item.piece}, aboveReach, clip);
-        // Around the piece, where nothing at or above the level and not the part is within the
-        // tool's reach: links may leave the piece there (around a part reaching the stock's
-        // edge, in the air beside the stock).
-        geom2d::Aabb2 around = item.piece.bounds();
-        around.min -= Vec2::Constant(3.0 * r + 1.0);
-        around.max += Vec2::Constant(3.0 * r + 1.0);
-        // Material at or above the level that is not this level's (left to a deeper level that
-        // runs later, standing over the slab): not on the clearing's grid, so links keep clear.
-        const Regions standing = geom2d::offset(
-            detail::simplified(tidy(geom2d::subtract(geom2d::subtract(above, material, clip),
-                                                     plan.partZone, clip)),
-                               0.1 * tol, tol),
-            r + 0.5 * rim, clip);
-        const Regions travel = geom2d::subtract(
-            geom2d::subtract(Regions{{Polyline::rectangle(around.min, around.max), {}}},
-                             plan.forbidden, clip),
-            aboveReach, clip);
-        // In rest roughing, the material above the level still standing: the in-process stock
-        // less what this operation's levels above have cut. (The in-process stock alone put the
-        // levels this operation had just cleared over every lower one, so no link at depth was
-        // clear there and the circles went round through the air.)
-        Regions overhead;
-        if (zp.material && std::isfinite(plan.zAbove)) {
-            overhead = geom2d::offset(restAbove(plan.zAbove, plan.partZone), r + 0.5 * rim, clip);
+        const Regions above = standingAt(plan);
+        const Regions over = standingOver(plan);
+        LevelClearing in = clearingOf(plan, item.piece);
+        // What the levels under this one left against its own material is cut with it, from where
+        // the tool is clear of both: with material of its own there it has more room than they had.
+        // (Beside what they left, its own alone left the tool no place to start: whole fine steps
+        // of a dome were skipped, and the plug in a gap stood to the top of the stock with every
+        // step's material behind it.)
+        if (const Regions under = leftAgainst(plan, above, over, in); !under.empty()) {
+            in.material = geom2d::unite(in.material, under, clip);
+            in.material = geom2d::offset(geom2d::offset(in.material, noise, clip), -noise, clip);
+            // The tool's centres reach out to it, and may take in others of the level's pieces.
+            const auto meets = [&](const Region& other) {
+                return !geom2d::intersect({in.area}, {other}, clip).empty();
+            };
+            Regions wider = centresFor(plan, in.material);
+            if (const auto it = std::ranges::find_if(wider, meets); it != wider.end()) {
+                in.area = std::move(*it);
+            }
+            for (std::size_t k = items.size(); k-- > n + 1;) {
+                if (items[k].plan == item.plan && items[k].area == item.area &&
+                    meets(items[k].piece)) {
+                    items.erase(items.begin() + static_cast<std::ptrdiff_t>(k));
+                    --itemsLeft[item.plan];
+                }
+            }
         }
-        LevelClearing in;
-        in.area = item.piece;
-        in.material = material;
-        in.forbidden = plan.forbidden;
-        in.air = air;
-        in.overhead = overhead;
-        in.travel = travel;
-        in.standing = standing;
-        in.toolRadius = r;
-        in.stepover = stepover;
-        in.z = z;
-        in.approachZ = approachZ;
-        in.retract = retract;
-        // In rest roughing the in-process stock over the part's allowance (and the slack the
-        // part zone keeps) is nobody's material, of any height: entries beside the part come
-        // down from the retract height (a rapid to the approach height beside the dome grazed
-        // the stair the rough left, 0.09 mm deep).
-        if (zp.material) {
-            in.nearPartZ = retract;
-        }
-        in.climb = climb;
-        in.both = zp.direction == CutDirection::Both;
-        in.entry = zp.entry;
-        in.rampAngle = zp.rampAngle;
-        in.helixRadius = zp.helixRadius;
-        in.minHelixRadius = zp.minHelixRadius;
-        in.leadRadius = zp.leadRadius;
-        in.minPathRadius = zp.minPathRadius;
-        in.maxEngagement = zp.maxEngagement;
-        in.wallPass = zp.wallPass;
-        in.minPieceArea = zp.minPieceArea;
-        in.maxStayDown = zp.maxStayDown;
-        in.fullRetract = zp.fullRetract;
-#if OCAM_DEV_TRACES
-        if (std::getenv("OCAM_CLEARING_DEBUG") != nullptr) {
-            std::fprintf(
-                stderr, "DBG item z %.3f top %.3f material %.1f piece %.1f air %.1f cleared %.1f\n",
-                z, plan.columnTop, geom2d::totalArea(material), item.piece.area(),
-                geom2d::totalArea(air), geom2d::totalArea(above));
-        }
-#endif
-        const ClearingReport report = clearLevelEngagement(b, in, ctx);
-        // A link at depth at a link feed of 0: refused now, not once every level is cut (#412).
-        refuseZeroLinkFeed(tp, linksChecked, ctx);
-        cutAnything = cutAnything || report.cutAnything;
-        if (report.noEntry && std::none_of(noEntry.begin(), noEntry.end(), [&](const Vec2& q) {
-                return (q - *report.noEntry).norm() < r; // the same area at another level
-            })) {
-            noEntry.push_back(*report.noEntry);
-        }
+        surround(in, plan, above, over);
+        const ClearingReport report = clear(in);
         // What this piece reached is cleared; the level's whole material once all of its
         // pieces are done.
         // Less what it left standing (wedges too small to chase, say): a later level's rapid
         // at the feed clearance, under the level above when the step is the smaller, ran into
         // one beside the dome's rest roughing.
-        uncut[item.plan] = geom2d::unite(uncut[item.plan], report.uncut, clip);
-        const Regions reached = geom2d::subtract(
-            geom2d::intersect(material, geom2d::offset({item.piece}, r + rim, clip), clip),
-            uncut[item.plan], clip);
-        const bool levelDone = --itemsLeft[item.plan] == 0;
-        const Regions whole =
-            levelDone ? geom2d::subtract(material, uncut[item.plan], clip) : Regions{};
-        if (zp.material) {
-            restCuts.push_back({z, plan.zAbove, levelDone ? whole : reached});
-        } else {
-            cleared.emplace_back(z, reached);
-            if (levelDone) {
-                cleared.emplace_back(z, whole);
-            }
+        Regions& left = uncut[item.plan];
+        left = geom2d::unite(left, report.uncut, clip);
+        record(plan, plan.zAbove,
+               geom2d::subtract(
+                   geom2d::intersect(in.material, geom2d::offset({in.area}, r + rim, clip), clip),
+                   left, clip));
+        // And what it took of other levels' stock. (Left on record, it kept the steps over it from
+        // starting beside stock that was gone.)
+        record(plan, std::numeric_limits<double>::infinity(),
+               tidy(geom2d::subtract(in.others, report.others, clip)));
+        if (--itemsLeft[item.plan] == 0) {
+            record(plan, plan.zAbove, geom2d::subtract(plan.material, left, clip));
         }
         b.retractTo(retract);
         ctx.progress.report(static_cast<double>(n + 1) / items.size(), "Z-level roughing");

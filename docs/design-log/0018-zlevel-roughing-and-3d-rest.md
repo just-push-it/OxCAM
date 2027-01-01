@@ -460,7 +460,9 @@ already read it that way). From the tool to the next clear point, the lowest of:
    never taken at rapid: on machines that move their axes independently a rapid cuts its
    corners.
 3. **The approach height** (the feed clearance over the top of the level's material), straight
-   within the area and `travel`: material of the level stands in the way.
+   within the area and `travel`: material of the level stands in the way. Not through what the
+   levels above could not take over the level's column (the plug in a gap hardly wider than the
+   tool), which stands to the top of the stock: such a hop goes over the retract height (Issue 653).
 4. **Over the retract height**: the straight way crosses the part.
 
 No feed is invented: links at depth run at the cutting feed, as before, the rest is rapid,

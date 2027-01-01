@@ -65,6 +65,22 @@ clearing of the 3D roughing operation, the traced passes (DL-0018) and medial ci
 removed. The same gate applies; this widens the exposure the record covers, from an opt-in
 choice to every 3D roughing toolpath.
 
+## Addendum 2027-01-01: the passes as tangent arcs (DL-0093, Issue 653)
+
+On the maintainer's decision the tracing of the same method was written anew, because its passes
+came out wavy. The tool still follows the remaining material, each step going as far into it as the
+engagement of a straight cut one stepover wide allows. What changed is how: a step is an arc tangent
+to the last one, taken only where the tool could turn out of the material again from its end, and the
+in-process material is kept as the distance to its edge at the nodes of a grid instead of as cells
+that are material or not. The traces are written as pairs of tangent arcs (biarcs; Bolton 1975).
+Nothing adjusts feeds.
+
+The sources are those of DL-0093, the biarcs added. It falls in the same high-risk category and is
+covered by the maintainer's decision only. No patent search was made for it. **Before merge** the
+branch needs the `needs-patent-review` label and the review group's decision; before any public
+release, the same gate as stated above applies. The exposure is the one already recorded: every 3D
+roughing toolpath.
+
 ## Prior art
 
 | Reference | Year | What it discloses |

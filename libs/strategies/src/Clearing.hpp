@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 // Clearing one Z level of 3D roughing with the cutter's engagement kept within that of a
-// straight cut one stepover wide (DL-0093, IP-0004): the tool follows the remaining material,
-// read on a grid of the level's material, and links between cuts the lowest way that is safe.
+// straight cut one stepover wide (DL-0093, IP-0004): the tool follows the remaining material in
+// arcs tangent to each other, and links between cuts the lowest way that is safe.
 
 #pragma once
 
@@ -19,6 +19,7 @@
 #include <cstdint>
 #include <limits>
 #include <optional>
+#include <span>
 #include <vector>
 
 namespace ocam::strategies::detail {
@@ -57,8 +58,11 @@ public:
     /// undo log) when given.
     void clearDisk(const Vec2& centre, double radius,
                    std::vector<std::uint32_t>* cleared = nullptr);
+    /// The same, where the cells within `radius` of `from`, a step away, are cleared already.
+    void clearOn(const Vec2& from, const Vec2& centre, double radius,
+                 std::vector<std::uint32_t>* cleared = nullptr);
     /// Sets the cells listed in an undo log again.
-    void restore(const std::vector<std::uint32_t>& cells);
+    void restore(std::span<const std::uint32_t> cells);
 
 private:
     Vec2 origin_;
@@ -123,6 +127,14 @@ struct LevelClearing {
     /// Tool centres that touch material at or above the level that is not the clearing's to cut
     /// (left to a deeper level that runs later, say): not on its grid, so links keep out.
     geom2d::Regions standing;
+    /// That material itself: the cuts do not go after it, but the tool meets it all the same.
+    geom2d::Regions others;
+    /// Tool centres that touch what the levels above could not take over this level's column (the
+    /// plug in a gap hardly wider than the tool, say), which stands to the top of the stock: no
+    /// hop at the approach height goes there, and a lift to one comes down at rapid only to
+    /// `tallTop`, the approach height over the stock.
+    geom2d::Regions tall;
+    double tallTop = 0.0;
     double toolRadius = 0.0;
     double stepover = 0.0;
     double z = 0.0;
@@ -238,14 +250,20 @@ struct ClearingReport {
     /// The level's material left standing (pieces too small or thin to chase, material the
     /// passes could not take), in stock space: not cut, for the levels under it.
     geom2d::Regions uncut;
+    /// What stands of other levels' stock (LevelClearing::others).
+    geom2d::Regions others;
 };
 
-/// Clears the area by following the remaining material, each step in
-/// the direction furthest into it whose engagement angle, measured on a grid of the material,
-/// stays within that of a straight cut one stepover wide. The tool spirals round what is left
-/// without leaving it; each trace ends where the tool has cut nothing for a while, and the next
-/// starts at the nearest front of the material still within reach, until none is. A closed area
-/// starts with a helix at its point furthest from the edge.
+/// The pieces of a clearing's material worth an entry: less the films thinner than two cells of its
+/// grid, and the pieces under the smallest the user set.
+geom2d::Regions worthEntering(const LevelClearing& in, const Context& ctx);
+
+/// Clears the area by following the remaining material: each step is an arc tangent to the last
+/// one, turning as far into the material as it may with the engagement within that of a straight
+/// cut one stepover wide. The tool spirals round what is left without leaving it; each trace ends
+/// where the material does, and the next starts at the nearest front of the material still within
+/// reach, until none is. A closed area starts with a helix at its point furthest from the edge.
+/// At the end the tool passes along the walls once.
 ClearingReport clearLevelEngagement(toolpath::PathBuilder& b, const LevelClearing& in,
                                     const Context& ctx);
 

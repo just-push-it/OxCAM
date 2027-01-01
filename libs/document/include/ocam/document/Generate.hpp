@@ -375,7 +375,9 @@ HeightsArea heightsArea(const Document& doc, const Setup& setup, const Operation
 // 107: 2D contours keep their leads off the whole part and start where they fit, cut the walls that
 // rise from a picked floor, start In control with a lead line, go down beside a square tab at the
 // plunge feed and cut straight walls exactly straight (#656, DL-0151)
-inline constexpr int kToolpathRevision = 107;
+// 108: 3D roughing's passes are smooth: arcs tangent to one another, at the load limit (#653,
+// DL-0093)
+inline constexpr int kToolpathRevision = 108;
 
 /// The containment (strategies::kBoundaryToolKey) of an operation that machined outside its
 /// machining boundary, which is no longer offered (#373): none chosen yet. Generation refuses it.

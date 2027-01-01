@@ -23,6 +23,20 @@ the GitHub release takes its notes from it, so every release needs its section b
 - **Beside a square tab the tool goes down at the plunge feed** (#656). It went down at the cut feed
 - **A 2D contour cuts straight walls exactly straight** (#656). They ran up to 0.005 mm off toward the next
   corner, and the vertical lead arcs beside them came out as about 20 short lines. They are now one G2 or G3
+- **3D roughing's passes come out smooth** (#653). Along a straight side they run straight, round a boss
+  they are round, and each arc or line runs into the next without a corner. The long passes used to wave
+  by a tenth of a millimetre or more, growing from pass to pass, and the fine steps went round a boss in
+  short straights. The leads are true arcs now too. The tool also runs right up to your Load limit, where
+  it often stayed a few degrees under, so there are fewer passes: a plate with two bosses takes 700 s
+  instead of 735 s with a 6 mm end mill. Saved projects change once their toolpaths are regenerated;
+  their settings stay as saved
+- **3D roughing keeps track of the stock it leaves standing in a narrow gap** (#653). The levels below
+  were not told of it, so they could plunge into it, or go far over the Load limit beside it. Now they go
+  round it, and what one level cannot cut within the limit is cut by the next one up where that can. Some
+  gaps and small pockets that were given up on are cleared, and the fine steps go round both of two bosses
+  that stand close together, where they often went round only one. Cuts like those take longer than they
+  did. A gap hardly wider than the tool can keep a little more stock: there is no way to cut it within the
+  limit
 
 ## 0.6.0
 

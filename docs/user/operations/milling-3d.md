@@ -201,8 +201,12 @@ to the next along the surface only where the link stays inside the boundary.
 Removes the bulk of the material around the part, level by level from the top down, and leaves an
 even allowance for finishing. Each level is cleared by following the remaining material with the
 tool's engagement held at that of a straight cut one stepover wide, so a 10 mm end mill at a 1 mm
-stepover never takes a full-width slot in a corner. The step down is the preset's ap, and the
-stepover is the **Load limit**.
+stepover never takes a full-width slot in a corner. The passes are arcs and straight lines that run
+into one another without corners. The step down is the preset's ap, and the stepover is the
+**Load limit**.
+
+In a gap hardly wider than the tool, stock that cannot be cut within the load limit stays. Take it
+with a smaller tool and [Rest machining](#rest-machining).
 
 The levels go from the **Top** height (the stock's top unless you set it) down to the **Bottom**
 height (the part's lowest point or the stock's bottom, whichever is higher).
