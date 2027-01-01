@@ -53,7 +53,10 @@ struct Block {
             const ShapeRef floor = faceAt(kHeight - kPocketDepth);
             add(p, "facing", {}, Json::object(), 0.0);
             add(p, "pocket2d", {floor},
-                Json{{"multiple_step_downs", true}, {"stock_to_leave_xy", 0.5}}, 5.0);
+                Json{{"multiple_step_downs", true},
+                     {"stock_to_leave_xy", 0.5},
+                     {"stock_to_leave_z", 0.0}},
+                5.0);
             wall = add(p, "contour2d", {floor}, Json::object(), 0.0);
             outside = add(p, "contour2d", {faceAt(0.0)}, Json{{"multiple_step_downs", true}}, 10.0);
         });

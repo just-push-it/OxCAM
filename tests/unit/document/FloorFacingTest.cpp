@@ -192,7 +192,7 @@ TEST_CASE("a pocket clears over a hole going down from its floor, round an islan
             double nearest = std::numeric_limits<double>::infinity();
             for (const toolpath::Move& m : tp.moves) {
                 const Vec3 p = toModel * m.end;
-                if (m.kind != toolpath::MoveKind::Rapid && std::abs(p.z() - kFloor) < 1e-3) {
+                if (m.kind != toolpath::MoveKind::Rapid && std::abs(p.z() - kFloor) < 0.301) {
                     nearest =
                         std::min(nearest, (p.head<2>() - Vec2(kSlotHole[0], kSlotHole[1])).norm());
                 }

@@ -372,7 +372,9 @@ HeightsArea heightsArea(const Document& doc, const Setup& setup, const Operation
 // 105: a finish In control ends within Past back end on a part with a pointed end (#636, DL-0051)
 // 106: roughing a bore backs out along Z where its last pass ends inside the Clearance (#642,
 // DL-0020)
-inline constexpr int kToolpathRevision = 106;
+// 108: a 2D pocket cuts out through its open sides and comes in there, and cuts up to walls with a
+// radius or chamfer at the foot (#660, DL-0152)
+inline constexpr int kToolpathRevision = 108;
 
 /// The containment (strategies::kBoundaryToolKey) of an operation that machined outside its
 /// machining boundary, which is no longer offered (#373): none chosen yet. Generation refuses it.
@@ -424,6 +426,16 @@ struct EarlierDrillCycle {
 /// that was not Automatic. One whose holes cannot be told, which was refused anyway, drills.
 std::optional<EarlierDrillCycle> earlierDrillCycle(const Document& doc, const Setup& owner,
                                                    const Operation& op, CancelToken& cancel);
+
+/// What a 2D pocket of an earlier version has for "order" from reading its project until
+/// Document::open: it had no such choice. No operation of an open document has it.
+inline constexpr const char* kEarlierPocketOrder = "earlier";
+
+/// The order an earlier version cut a 2D pocket in (DL-0152), as "order" has it: by level where
+/// its floors are at one height, or cut to one; by pocket otherwise. None for an operation that has
+/// an order.
+std::optional<std::string> earlierPocketOrder(const Document& doc, const Setup& owner,
+                                              const Operation& op);
 
 /// The diameter a turning operation at a constant rpm (Constant surface speed off, or threading)
 /// shows its cutting speed at, next to its Spindle speed (#291): a thread's major diameter

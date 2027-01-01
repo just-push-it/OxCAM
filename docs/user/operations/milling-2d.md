@@ -47,14 +47,26 @@ Clears the material inside the selected floor faces, level by level, with offset
 the inside out that keep the tool's load even. Select the pocket's floor on the Geometry tab.
 Top defaults to the top of the stock, Bottom to the floor you selected.
 
-Select several floors to cut several pockets in one operation. Each is cut to its own floor, and
-one pocket is finished before the next. In a stepped pocket, select every step: the whole opening
+A pocket can run out of the part: a channel, a step, a pocket at a corner. OxCAM sees from the model
+which sides have no wall. There the tool cuts straight out to the edge of the stock, no wider than
+the opening, so nothing is left across it. It also comes in there: down beside the stock at the
+plunge feed, then in at the cutting feed. If something is in the way outside, such as a jaw, it uses
+the **Entry** set. Select the steps inside the pocket too, or the side towards them counts as open.
+
+Walls with a radius or chamfer at the foot are cut up to the wall at every level, as far as the tool
+goes without cutting into the radius. A flat end mill leaves steps over the radius, one per level. A
+bull nose with a corner no larger than the radius follows it at the floor.
+
+Select several floors to cut several pockets in one operation. Each is cut to its own floor. With
+**Order** at **By pocket** one pocket is finished before the next. **By level** cuts all of them at
+one height before going lower, which suits thin walls between pockets. In a stepped pocket, select every step: the whole opening
 is cleared down to the highest one, and the deeper ones go on from there. Step downs are spread
 over each depth, and the axial stock to leave stays on every floor. A pocket the tool does not fit
 in is left out, with a warning that gives its floor's Z.
 
 A pocket wide enough for the tool but too small for the **Entry** is left uncut too, with a warning
-that gives its floor's Z: use a smaller **Helix radius** or another entry.
+that gives its floor's Z: use a smaller **Helix radius** or **Smallest helix radius**, or another
+entry.
 
 With floors at different heights, Bottom at **Selected geometry** is each pocket's own floor, and
 its offset moves every floor by the same amount (-0.1 mm: each pocket 0.1 mm deeper). The Heights
@@ -66,12 +78,15 @@ Tilt 180°*. Plunge roughing refuses it the same way.
 
 | Parameter | Default | What it does |
 |---|---|---|
-| **Radial stock to leave** | 0 | Left on the walls for a finish pass. |
-| **Axial stock to leave** | 0 | Left on the floor. |
+| **Radial stock to leave** | 0.3 | Left on the walls for a finish pass. |
+| **Axial stock to leave** | 0.3 | Left on the floor. |
 | **Multiple step downs** | Off | Levels a **Step down** apart. |
+| **Order** | By pocket | Finish one pocket before the next, or cut every pocket level by level. |
+| **Stay down between levels** | Off | Go to the next level without retracting, where the way there is already cut. Shown with multiple step downs. |
 | **Entry** | Helix (circular) | Helix, ramp along the path, or plunge. |
 | **Ramp angle** | Preset's, else 2° | Angle of the helix or ramp. Shown with a helix or ramp entry. |
 | **Helix radius** | 0.8 × tool radius | Radius of the helical entry. Shown with a helix entry. |
+| **Smallest helix radius** | 0.8 × tool radius | Where the helix does not fit, it shrinks down to this. Shown with a helix entry. |
 | **Direction** | Climb | Climb or conventional. |
 | **Rest machining** | Off | Cut only the material the setup's earlier operations left, found on the simulated stock. |
 | **Rest detection resolution** | 0 (from the stock size) | Shown with rest machining. Smaller finds thinner rest and takes longer. |
@@ -82,7 +97,7 @@ On the Heights tab, **Entry gap** (1 mm) is how far above the material each heli
 starts.
 
 A typical aluminium pocket with a 10 mm 3-flute end mill: ae 4 mm, ap 5 mm with **Multiple step
-downs** on, helix entry at 2°, 0.2 mm radial stock to leave for a 2D contour to finish the walls.
+downs** on, helix entry at 2°, 0.3 mm radial stock to leave for a 2D contour to finish the walls.
 **Rest machining** after a larger tool cleans only the corners it could not reach: rough with a
 12 mm tool, then pocket the same floor with a 6 mm tool and rest machining on.
 

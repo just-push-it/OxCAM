@@ -28,7 +28,7 @@
 #include <utility>
 
 namespace ocam::embedded {
-extern const std::string_view projectSchemaV15;
+extern const std::string_view projectSchemaV16;
 }
 
 namespace ocam::document {
@@ -1596,6 +1596,46 @@ void migrateCompensatedLeads(Json& doc) {
     }
 }
 
+// Version 15 to 16: a 2D pocket leaves 0.3 mm by default, has an Order and lets its helix shrink
+// (DL-0152). One that did not say left nothing; its helix did not shrink, whatever its radius.
+// Document::open gives it the order it had, which its floors' heights tell.
+void migratePockets(Json& doc) {
+    if (!doc.contains("setups") || !doc.at("setups").is_array()) {
+        return;
+    }
+    for (Json& setup : doc.at("setups")) {
+        if (!setup.is_object() || !setup.contains("operations") ||
+            !setup.at("operations").is_array()) {
+            continue;
+        }
+        for (Json& op : setup.at("operations")) {
+            if (!op.is_object() || op.value("type", Json()) != Json("pocket2d")) {
+                continue;
+            }
+            Json& params = op["parameters"];
+            if (params.is_null()) {
+                params = Json::object();
+            }
+            if (!params.is_object()) {
+                continue;
+            }
+            for (const char* key : {"stock_to_leave_xy", "stock_to_leave_z"}) {
+                if (params.value(key, Json()).is_null()) {
+                    params[key] = 0.0;
+                }
+            }
+            if (const Json helix = params.value("helix_radius", Json()); !helix.is_null()) {
+                params["min_helix_radius"] = helix;
+                if (op.contains("formulas") && op.at("formulas").is_object() &&
+                    op.at("formulas").contains("helix_radius")) {
+                    op["formulas"]["min_helix_radius"] = op.at("formulas").at("helix_radius");
+                }
+            }
+            params["order"] = kEarlierPocketOrder;
+        }
+    }
+}
+
 // Version 1 to 2: box, cylinder and tube stock was moved from centred by a "shift" along the WCS
 // axes (Base X, Y and Z). It is placed by a "position" per axis now: from the centre by the same
 // offsets, so it stays where it was.
@@ -2089,6 +2129,9 @@ const FormatSpec& projectFormat() {
         // reliefs, wall reliefs and faces kept solid (#578): jaws without them say the same.
         s.migrations[14] = [](Json&) {
         };
+        s.migrations[15] = [](Json& doc) {
+            migratePockets(doc);
+        };
         return s;
     }();
     return spec;
@@ -2096,12 +2139,12 @@ const FormatSpec& projectFormat() {
 
 const SchemaValidator& projectSchema() {
     static const SchemaValidator validator(
-        parseJson(embedded::projectSchemaV15, "project.v15.schema.json"));
+        parseJson(embedded::projectSchemaV16, "project.v16.schema.json"));
     return validator;
 }
 
 Json projectSchemaDefinition(std::string_view name) {
-    static const Json schema = parseJson(embedded::projectSchemaV15, "project.v15.schema.json");
+    static const Json schema = parseJson(embedded::projectSchemaV16, "project.v16.schema.json");
     const Json& definitions = schema.at("definitions");
     if (!definitions.contains(std::string(name))) {
         throw Error(ErrorCode::Internal, fmt::format("the project schema has no '{}'", name));

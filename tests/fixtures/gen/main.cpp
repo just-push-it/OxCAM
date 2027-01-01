@@ -31,6 +31,7 @@
 #include <BRepBuilderAPI_MakePolygon.hxx>
 #include <BRepBuilderAPI_MakeWire.hxx>
 #include <BRepBuilderAPI_Transform.hxx>
+#include <BRepFilletAPI_MakeChamfer.hxx>
 #include <BRepFilletAPI_MakeFillet.hxx>
 #include <BRepOffsetAPI_ThruSections.hxx>
 #include <BRepPrimAPI_MakeBox.hxx>
@@ -49,13 +50,16 @@
 #include <NCollection_Array1.hxx>
 #include <NCollection_Array2.hxx>
 #include <NCollection_HArray1.hxx>
+#include <NCollection_IndexedMap.hxx>
 #include <Quantity_Color.hxx>
 #include <STEPCAFControl_Writer.hxx>
 #include <ShapeUpgrade_UnifySameDomain.hxx>
 #include <TCollection_ExtendedString.hxx>
 #include <TDataStd_Name.hxx>
 #include <TDocStd_Document.hxx>
+#include <TopExp.hxx>
 #include <TopExp_Explorer.hxx>
+#include <TopTools_ShapeMapHasher.hxx>
 #include <TopoDS.hxx>
 #include <TopoDS_Compound.hxx>
 #include <TopoDS_Edge.hxx>
@@ -796,6 +800,46 @@ TopoDS_Shape steppedPockets() {
         s, box(Vec3(kSlot.x0, kSlot.y0, kSlot.floor), Vec3(kSlot.x1, kSlot.y1, kTop + kOvershoot)));
 }
 
+TopoDS_Shape openPockets() {
+    using namespace open_pockets;
+    TopoDS_Shape s = box(Vec3(0, 0, 0), Vec3(kLength, kWidth, kTop));
+    // The space over a floor, on past the block's sides where it reaches them.
+    const auto space = [](const Box& b) {
+        return box(Vec3(b.x0 > 0 ? b.x0 : -kOvershoot, b.y0 > 0 ? b.y0 : -kOvershoot, b.floor),
+                   Vec3(b.x1 < kLength ? b.x1 : kLength + kOvershoot,
+                        b.y1 < kWidth ? b.y1 : kWidth + kOvershoot, kTop + kOvershoot));
+    };
+    for (const Box& b :
+         {kCorner, kChannel, kIsland, kUpper, kLower, kFoot, kFootOpen, kChamfer, kClosed, kStep}) {
+        s = cut(s, space(b));
+    }
+    s = fuse(s, zCylinder(kPost[0], kPost[1], kPostDiameter, kIsland.floor - 1.0, kTop));
+    // The edges between a floor and its walls.
+    const auto onFoot = [&](const Box& b, const auto& add) {
+        NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> edges;
+        TopExp::MapShapes(s, TopAbs_EDGE, edges);
+        for (int k = 1; k <= edges.Extent(); ++k) {
+            const TopoDS_Edge& edge = TopoDS::Edge(edges(k));
+            TopExp_Explorer vx(edge, TopAbs_VERTEX);
+            const gp_Pnt p = BRep_Tool::Pnt(TopoDS::Vertex(vx.Current()));
+            vx.Next();
+            const gp_Pnt q = BRep_Tool::Pnt(TopoDS::Vertex(vx.Current()));
+            const bool outside = p.Y() < 1e-9 && q.Y() < 1e-9;
+            if (std::abs(p.Z() - b.floor) < 1e-9 && std::abs(q.Z() - b.floor) < 1e-9 && !outside) {
+                add(edge);
+            }
+        }
+    };
+    BRepFilletAPI_MakeFillet fillet(s);
+    for (const Box& b : {kFoot, kFootOpen}) {
+        onFoot(b, [&](const TopoDS_Edge& edge) { fillet.Add(kFootRadius, edge); });
+    }
+    s = fillet.Shape();
+    BRepFilletAPI_MakeChamfer chamfer(s);
+    onFoot(kChamfer, [&](const TopoDS_Edge& edge) { chamfer.Add(kChamferWidth, edge); });
+    return chamfer.Shape();
+}
+
 TopoDS_Shape bossPlate() {
     using namespace boss_plate;
     TopoDS_Shape s = BRepPrimAPI_MakeBox(kSize, kSize, kThickness).Shape();
@@ -1214,6 +1258,7 @@ int main(int argc, char** argv) {
         write(stackedPlates(), "stacked_plates.step");
         write(recessBoss(), "recess_boss.step");
         write(steppedPockets(), "stepped_pockets.step");
+        write(openPockets(), "open_pockets.step");
         write(steppedShaft(), "shaft.step");
         write(filletPocket(), "fillet_pocket.step");
         write(boredPart(), "bored.step");
@@ -1289,7 +1334,10 @@ int main(int argc, char** argv) {
             using namespace block_pocket;
             op("Face top", "facing", mill, {}, Json::object());
             op("Pocket", "pocket2d", small, {faceAt(kHeight - kPocketDepth)},
-               Json{{"multiple_step_downs", true}}, stepDown(5.0));
+               Json{{"multiple_step_downs", true},
+                    {"stock_to_leave_xy", 0.0},
+                    {"stock_to_leave_z", 0.0}},
+               stepDown(5.0));
             op("Profile", "contour2d", mill, {faceAt(0.0)},
                Json{{"bottom_offset", 0.5}, {"multiple_step_downs", true}}, stepDown(8.0));
             p.tools.tools.push_back(mill);
@@ -1416,7 +1464,10 @@ int main(int argc, char** argv) {
             op("Profile", "contour2d", {faceAtHeight(0.0)}, Json{{"multiple_step_downs", true}},
                stepDown(6.0));
             op("Pocket", "pocket2d", {faceAtHeight(kHeight - kPocketDepth)},
-               Json{{"multiple_step_downs", true}}, stepDown(5.0));
+               Json{{"multiple_step_downs", true},
+                    {"stock_to_leave_xy", 0.0},
+                    {"stock_to_leave_z", 0.0}},
+               stepDown(5.0));
             p.tools.holders = {holder};
             p.tools.tools = {mill};
         });
@@ -1826,8 +1877,8 @@ int main(int argc, char** argv) {
                 o.presetOverrides = overrides;
                 p.findSetup(bossSetup)->operations.push_back(o);
             };
-            op("Clear around the boss", "pocket2d", mill, {plateTop}, Json::object(),
-               stepDown(5.0));
+            op("Clear around the boss", "pocket2d", mill, {plateTop},
+               Json{{"stock_to_leave_xy", 0.0}, {"stock_to_leave_z", 0.0}}, stepDown(5.0));
             op("M20 thread", "threadmill", thread, {},
                Json{{"side", "external"}, {"major_diameter", kBossDiameter}});
             // 12 mm of thread below the boss's top.
@@ -1953,7 +2004,10 @@ int main(int argc, char** argv) {
                 using namespace stepped_pockets;
                 const tooling::Tool mill = withPreset(tooling::makeFlatEndMill(1, 8.0, 25.0, 70.0));
                 p.tools.tools = {mill};
-                addOp(p, setupId, "Pockets", "pocket2d", mill, Json{{"multiple_step_downs", true}},
+                addOp(p, setupId, "Pockets", "pocket2d", mill,
+                      Json{{"multiple_step_downs", true},
+                           {"stock_to_leave_xy", 0.0},
+                           {"stock_to_leave_z", 0.0}},
                       stepDown(4.0));
                 const Uuid modelId = p.models.front().id;
                 const cad::Model part =
@@ -2257,7 +2311,9 @@ int main(int argc, char** argv) {
             const Json liveDrill{{"depth_mode", "tip"}};
             op("Face", "turn_face", turn, Json::object());
             op("Rough", "turn_rough", turn, Json::object(), {}, {}, stepDown(1.5));
-            op("Pocket", "pocket2d", mill, Json::object(), {floorAt(kLength - kPocketDepth)});
+            op("Pocket", "pocket2d", mill,
+               Json{{"stock_to_leave_xy", 0.0}, {"stock_to_leave_z", 0.0}},
+               {floorAt(kLength - kPocketDepth)});
             op("Counterbore", "bore", boringMill, liveHole);
             op("Thread drill", "drill", threadDrill, liveDrill);
             op("Thread mill", "threadmill", threadMill,

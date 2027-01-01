@@ -12,8 +12,11 @@
 #include "ocam/strategies/Common.hpp"
 
 #include <ocam/geom2d/Region.hpp>
+#include <ocam/geom3d/Mesh.hpp>
 
 #include <functional>
+#include <memory>
+#include <vector>
 
 namespace ocam::strategies {
 
@@ -39,6 +42,11 @@ toolpath::Toolpath facing(const geom2d::Regions& area, double topZ, double final
 enum class EntryKind { Helix, Ramp, Plunge };
 /// Both: 3D roughing's clearing only, each trace on either side (DL-0127).
 enum class CutDirection { Climb, Conventional, Both };
+/// What goes first where a pocketing operation cuts several pockets in several levels.
+enum class PocketOrder {
+    ByPocket, ///< Each pocket down to its floor before the next.
+    ByLevel   ///< Every pocket at one height before any goes deeper.
+};
 
 struct PocketParams {
     double stepoverRatio = 0.45;
@@ -48,7 +56,14 @@ struct PocketParams {
     EntryKind entry = EntryKind::Helix;
     double rampAngle = 2.0 * kPi / 180.0;
     std::optional<double> helixRadius; ///< Helix path radius [mm]; unset: kHelixRadiusShare r.
+    /// Where the helix does not fit it shrinks as little as it has to, down to this [mm]; unset: it
+    /// does not shrink.
+    std::optional<double> minHelixRadius;
     CutDirection direction = CutDirection::Climb;
+    PocketOrder order = PocketOrder::ByPocket;
+    /// From one level of a pocket to the next, across at the height the next is entered from where
+    /// the way is cut, instead of over the retract height.
+    bool stayDown = false;
     /// Rest machining (DL-0013): the XY regions where material remains between a level `z` and
     /// the level above it (`zAbove`, +infinity for the first level). When set, each level clears
     /// only around remaining material; levels without any are skipped.
@@ -58,6 +73,10 @@ struct PocketParams {
     /// The places the tool may not go at each level (collision avoidance, DL-0034): each level
     /// is cleared around them, its entries, leads and links too.
     std::vector<KeepOut> keepOut;
+    /// For floors with open sides, and for what stands over the foot of their walls (DL-0152): the
+    /// stock seen from above, and the part.
+    geom2d::Regions stockOutline;
+    std::shared_ptr<const geom3d::Mesh> part;
 };
 
 /// Clears `pocket` (outer boundary plus islands as holes, in XY) from `topZ` down to `bottomZ`
@@ -74,7 +93,17 @@ struct PocketFloor {
     };
     geom2d::Regions area; ///< Outer boundary plus islands as holes, in XY.
     double z = 0.0;       ///< The height it is cut to (+ stock to leave).
-    std::vector<Side> sides;
+    std::vector<Side> sides{};
+    /// A face at the foot of the floor's walls that gets steeper on the way up (a radius, a
+    /// chamfer), or the drafted wall over one.
+    struct Foot {
+        double top = 0.0; ///< Its highest point.
+        geom3d::Mesh mesh;
+    };
+    /// Its open sides (DL-0152), seen from above: the edges no wall rises from. The tool comes in
+    /// and goes out there.
+    std::vector<std::vector<Vec2>> open{};
+    std::vector<Foot> feet{};
 };
 
 /// Clears each floor's area from `topZ` down to its own height (DL-0132), one connected pocket
@@ -84,6 +113,10 @@ struct PocketFloor {
 /// the pocket() above clears them. A pocket left uncut because the entry chosen has no room in it
 /// gets a warning with its floor's height, which the pocket() above, whose heights can be
 /// relative to a cylinder, does not give.
+///
+/// Through the `open` sides the tool cuts out to the edge of the stock, straight on from the walls,
+/// and comes in from beside the stock. Over the `feet` each level goes as near the wall as the
+/// tool's own shape lets it (DL-0152).
 toolpath::Toolpath pocket(const std::vector<PocketFloor>& floors, double topZ,
                           const PocketParams& params, const Context& ctx);
 

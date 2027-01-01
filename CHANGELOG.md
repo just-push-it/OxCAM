@@ -4,6 +4,36 @@ What changed in each release. The start hub shows the section of the version tha
 the GitHub release takes its notes from it, so every release needs its section before it is tagged
 (README.md, Releasing). Collect changes under "Unreleased" as they land.
 
+## Unreleased
+
+### Toolpath Changes
+
+- **2D pocket cuts out through the open sides of a pocket** (#660). A channel, a step or a pocket at a
+  corner is cut straight out to the edge of the stock, so the walls no longer end in rounded corners and
+  nothing is left standing across the opening. The tool comes in there too: down beside the stock at the
+  plunge feed, then in at the cutting feed, with no helix. Closed pockets keep the Entry set
+- **2D pocket cuts up to walls with a radius or chamfer at the foot** (#660). Every level used to stop
+  where the radius starts, which left a strip along the whole height of the wall. A flat end mill leaves
+  steps over the radius itself, and a bull nose that fits the radius follows it. Closed pockets with
+  sharp-footed walls cut as before
+- **New 2D pockets leave 0.3 mm on the walls and the floor** (#660), since they are for roughing. Saved
+  projects keep what they had, including 0 where nothing was entered
+
+### Added
+
+- **Order in a 2D pocket: By pocket or By level** (#660). By pocket finishes one pocket before the next.
+  By level cuts all of them at one height before going lower. New operations are By pocket, and saved ones
+  keep the order they had
+- **Smallest helix radius in a 2D pocket** (#660): where the helix does not fit, it shrinks down to this
+  instead of leaving the pocket uncut
+- **Stay down between levels in a 2D pocket** (#660), off by default: the tool goes on to the next level
+  without retracting where the way there is already cut
+
+### Fixed
+
+- **2D pocket warns when one of several pockets is too narrow for the tool** (#660). It said nothing when
+  another pocket at the same height did fit
+
 ## 0.6.0
 
 ### Toolpath Changes

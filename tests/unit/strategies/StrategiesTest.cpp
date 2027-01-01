@@ -52,11 +52,15 @@ TEST_CASE("every strategy says what it is for, every parameter what it does",
             INFO(def.key);
             CHECK_FALSE(def.label.empty());
             // The machining boundary's containment and contact point show their labels alone
-            // (#373), and so do turning's Stock and heights (#449).
+            // (#373), and so do turning's Stock and heights (#449)
+            // and a 2D pocket's order, stay down and smallest helix (#660).
             const bool turning =
                 info.id.starts_with("turn_") &&
                 (def.key == "stock" || def.place == ocam::strategies::ParamPlace::Heights);
-            if (!turning && def.key != ocam::strategies::kBoundaryToolKey &&
+            const bool pocket =
+                info.id == "pocket2d" &&
+                (def.key == "order" || def.key == "stay_down" || def.key == "min_helix_radius");
+            if (!turning && !pocket && def.key != ocam::strategies::kBoundaryToolKey &&
                 def.key != ocam::strategies::kBoundaryContactKey) {
                 CHECK_FALSE(def.help.empty());
             }
@@ -70,11 +74,11 @@ TEST_CASE("every strategy says what it is for, every parameter what it does",
 TEST_CASE("parameter reader: defaults, ranges and conversions", "[strategies][params]") {
     const StrategyInfo* info = findStrategy("pocket2d");
     REQUIRE(info != nullptr);
-    const Json values{{"stock_to_leave_xy", 0.3}, {"ramp_angle", 5.0}, {"entry", "ramp"}};
+    const Json values{{"stock_to_leave_xy", 0.5}, {"ramp_angle", 5.0}, {"entry", "ramp"}};
     const ParamReader r(*info, values);
-    CHECK(r.number("stock_to_leave_xy") == 0.3);
+    CHECK(r.number("stock_to_leave_xy") == 0.5);
     CHECK_THAT(r.number("ramp_angle"), WithinRel(degToRad(5.0), 1e-12));
-    CHECK(r.number("stock_to_leave_z") == 0.0); // default
+    CHECK(r.number("stock_to_leave_z") == 0.3); // default
     CHECK(r.choice("entry") == "ramp");
     CHECK(r.choice("direction") == "climb");
     CHECK(r.isSet("entry"));

@@ -22,6 +22,7 @@
 
 #include <ocam/cad/Chain.hpp>
 #include <ocam/cad/Features.hpp>
+#include <ocam/cad/FloorRim.hpp>
 #include <ocam/cad/Revolve.hpp>
 #include <ocam/cad/Ruled.hpp>
 #include <ocam/cad/Section.hpp>
@@ -368,6 +369,37 @@ std::vector<strategies::PocketFloor> selectedFloors(const Document& doc, const S
         }
     }
     return floors;
+}
+
+/// What the part does beside the floors (DL-0152): their open sides and the feet of their walls.
+/// True when there are any.
+bool addRims(std::vector<strategies::PocketFloor>& floors, const Document& doc, const Setup& setup,
+             const Operation& op, double tol) {
+    bool any = false;
+    for (std::size_t k = 0; k < floors.size(); ++k) {
+        const ShapeRef& ref = op.geometry[k];
+        const cad::Model& model = requireModel(doc, ref.modelId);
+        const Transform3 toWcs = modelToWcs(*doc.project().findModel(ref.modelId), setup);
+        const int index = *cad::matchSubShape(model, ref.type, ref.signature, ref.index);
+        const cad::FloorRim rim = cad::floorRim(model, index, toWcs);
+        if (!rim.open.empty()) {
+            for (const cad::EdgeChain& chain : cad::edgeChains(model, rim.open, toWcs, tol)) {
+                std::vector<Vec2> line = chain.path.discretize(tol);
+                if (chain.path.isClosed() && !line.empty()) {
+                    line.push_back(line.front());
+                }
+                floors[k].open.push_back(std::move(line));
+            }
+        }
+        for (const int face : rim.feet) {
+            geom3d::Mesh mesh = cad::tessellateFaces(model, {face}, {tol, 0.1});
+            mesh.transform(toWcs);
+            const double top = mesh.bounds().max.z();
+            floors[k].feet.push_back({top, std::move(mesh)});
+        }
+        any = any || !floors[k].open.empty() || !floors[k].feet.empty();
+    }
+    return any;
 }
 
 /// The selected faces of a 3D finishing operation, in the WCS: their triangles and the plan
@@ -3849,9 +3881,13 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
         // Bottom is one height the user set, for every floor (ADR-0013).
         const HeightSetting bottom = effectiveHeights(op).bottom;
         const bool own = bottom.from == HeightRef::Geometry;
-        const std::vector<strategies::PocketFloor> floors =
+        std::vector<strategies::PocketFloor> floors =
             selectedFloors(doc, setup, op, own ? bottom.offset : 0.0, ctx.chordTolerance);
         strategies::PocketParams params = strategies::pocketParams(op.parameters, *tool, preset);
+        if (addRims(floors, doc, setup, op, ctx.chordTolerance)) {
+            params.stockOutline = stock.outline;
+            params.part = std::make_shared<const geom3d::Mesh>(partMeshInWcs(doc, setup, 0.01));
+        }
         if (restStock) {
             const double minThickness = restStock->minThickness;
             const sim::Stock* s = &restStock->stock;
@@ -3864,17 +3900,20 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
         const auto [low, high] =
             std::ranges::minmax_element(floors, {}, &strategies::PocketFloor::z);
         const double top = hv.top.value_or(stock.top);
-        if (high->z - low->z <= kSameHeight) {
-            const cad::FaceOutline floor = selectedFaces(doc, setup, op, ctx.chordTolerance, true);
-            tp = strategies::pocket({{floor.regions, hv.bottom.value_or(floor.z), {}}}, top, params,
-                                    cutCtx);
-        } else if (own) {
+        if (own) {
             tp = strategies::pocket(floors, top, params, cutCtx);
         } else {
-            tp = strategies::pocket({{strategies::pocketOpening(floors, ctx.chordTolerance),
-                                      hv.bottom.value_or(low->z),
-                                      {}}},
-                                    top, params, cutCtx);
+            // One height: every opening down to it.
+            strategies::PocketFloor one{
+                high->z - low->z <= kSameHeight
+                    ? selectedFaces(doc, setup, op, ctx.chordTolerance, true).regions
+                    : strategies::pocketOpening(floors, ctx.chordTolerance),
+                hv.bottom.value_or(low->z)};
+            for (strategies::PocketFloor& floor : floors) {
+                std::ranges::move(floor.open, std::back_inserter(one.open));
+                std::ranges::move(floor.feet, std::back_inserter(one.feet));
+            }
+            tp = strategies::pocket({std::move(one)}, top, params, cutCtx);
         }
     } else if (op.type == "plunge_rough") {
         const cad::FaceOutline floor = selectedFaces(doc, setup, op, ctx.chordTolerance, true);
@@ -6110,6 +6149,29 @@ std::optional<EarlierZEnd> earlierZEnd(const Document& doc, const Uuid& operatio
     } catch (const Error&) {
         return std::nullopt; // generating it says why
     }
+}
+
+std::optional<std::string> earlierPocketOrder(const Document& doc, const Setup& owner,
+                                              const Operation& op) {
+    if (op.type != "pocket2d" || !op.parameters.is_object() ||
+        op.parameters.value("order", Json()) != Json(kEarlierPocketOrder)) {
+        return std::nullopt;
+    }
+    if (effectiveHeights(op).bottom.from != HeightRef::Geometry) {
+        return "level";
+    }
+    const Setup setup = operationSetup(owner, op);
+    double low = std::numeric_limits<double>::infinity();
+    double high = -low;
+    for (const ShapeRef& ref : op.geometry) {
+        if (const ModelEntry* entry = doc.project().findModel(ref.modelId)) {
+            // A floor is flat and square to the tool: any of its points is at its height.
+            const double z = (modelToWcs(*entry, setup) * ref.signature.centroid).z();
+            low = std::min(low, z);
+            high = std::max(high, z);
+        }
+    }
+    return high - low > kSameHeight ? "pocket" : "level";
 }
 
 std::optional<EarlierDrillCycle> earlierDrillCycle(const Document& doc, const Setup& owner,

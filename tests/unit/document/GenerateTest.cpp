@@ -130,7 +130,8 @@ TEST_CASE("generate facing, pocket and contour on the block fixture", "[document
     }
     SECTION("pocket on the selected floor face") {
         const auto tp =
-            f.generate(f.addOperation("pocket2d", {f.faceAtHeight(kHeight - kPocketDepth)}));
+            f.generate(f.addOperation("pocket2d", {f.faceAtHeight(kHeight - kPocketDepth)},
+                                      Json{{"stock_to_leave_xy", 0.0}, {"stock_to_leave_z", 0.0}}));
         const auto stats = toolpath::computeStats(tp);
         const double floorZ = (kHeight - kPocketDepth) - (kHeight + 1);
         CHECK_THAT(stats.bounds.min.z(), WithinAbs(floorZ, 1e-6));
@@ -1312,7 +1313,8 @@ TEST_CASE("operation heights and per-operation cutting values", "[document][gene
     Fixture f("block_pocket.step", tooling::makeFlatEndMill(1, 6.0, 15.0, 50.0));
     // WCS Z0 is the stock top, 1 mm above the part top.
     const double floorZ = (kHeight - kPocketDepth) - (kHeight + 1);
-    const Uuid id = f.addOperation("pocket2d", {f.faceAtHeight(kHeight - kPocketDepth)});
+    const Uuid id = f.addOperation("pocket2d", {f.faceAtHeight(kHeight - kPocketDepth)},
+                                   Json{{"stock_to_leave_z", 0.0}});
     auto change = [&](const std::function<void(Operation&)>& edit) {
         ::ocam::test::edit(f.doc).modify("edit", [&](Project& p) { edit(*p.findOperation(id)); });
     };

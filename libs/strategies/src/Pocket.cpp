@@ -3,10 +3,11 @@
 //
 // 2D pocket: contour-parallel offset loops, innermost first, with helix / ramp / plunge entry
 // and residual clean-up. See docs/design-log/0007 (method after Held, 1991), and 0132 for floors
-// at different heights.
+// at different heights, 0152 for open sides and rounded feet.
 
 #include "Clearing.hpp"
 #include "Internal.hpp"
+#include "PocketRoom.hpp"
 #include "ocam/strategies/Strategies.hpp"
 #include "ocam/strategies/Surface.hpp"
 
@@ -22,6 +23,7 @@
 #include <limits>
 #include <numeric>
 #include <optional>
+#include <utility>
 
 namespace ocam::strategies {
 namespace {
@@ -267,6 +269,9 @@ public:
         /// loops follow one another out, instead of each alternating with one along the outer
         /// wall (#435).
         bool nearestFirst = false;
+        /// Where the helix does not fit it shrinks as little as it has to, down to this; unset: it
+        /// does not shrink.
+        std::optional<double> minHelixRadius;
     };
     void setOptions(Options options) { opt_ = std::move(options); }
 
@@ -278,6 +283,14 @@ public:
     /// not the whole pocket's (the places obstacles forbid at its height, DL-0034). It must
     /// outlive the cuts.
     void setAllowed(const Regions& allowed) { allowed_ = &allowed; }
+
+    /// The ways in through the open sides of the level to come (DL-0152), which go before the
+    /// entry the parameters choose; null: none. It must outlive the cuts.
+    void setRoom(const detail::LevelRoom* room) { room_ = room; }
+
+    /// Tool centres over what the level before has cleared: where the way to the next level's first
+    /// entry stays in it the tool crosses at the level's approach height, not the retract height.
+    void setClearWay(Regions clear) { clearWay_ = std::move(clear); }
 
     /// Cuts all loops of `tree` at height z. With `uncut` the innermost loops enter fresh
     /// material by the entry the parameters choose (helix, ramp or plunge) and by no other: a
@@ -330,6 +343,17 @@ public:
             // material on the way (with lowHops), otherwise over the retract height.
             const auto approach = [&](const Vec2& xy, double entryZ) {
                 const Vec3 here = b_.position();
+                if (!clearWay_.empty() && here.z() < retract_ - 1e-9) {
+                    const Regions way = std::exchange(clearWay_, {});
+                    const double across = std::max(approachZ, here.z());
+                    if (entryZ <= across + 1e-9 && across < retract_ - 1e-9 &&
+                        geom2d::segmentInside(way, here.head<2>(), xy, tol)) {
+                        b_.retractTo(across);
+                        b_.rapid(Vec3(xy.x(), xy.y(), across));
+                        b_.rapid(Vec3(xy.x(), xy.y(), entryZ));
+                        return;
+                    }
+                }
                 if (opt_.lowHops && here.z() <= approachZ + 1e-9) {
                     int top = id;
                     while (tree.nodes[static_cast<std::size_t>(top)].parent >= 0) {
@@ -467,6 +491,45 @@ public:
                     b_.follow(loop, z, FeedClass::Cut, ctx_.feeds.cut);
                     done();
                 };
+                bool insideCut = anyClear(id);
+                for (int child : node.children) {
+                    insideCut = insideCut || anyClear(child);
+                }
+                // A loop next to one already cut at this depth goes down into that slot, in air,
+                // and feeds across to its start.
+                const auto fromSlot = [&] {
+                    const auto q =
+                        insideCut ? slotPoint(tree, id, start, linkArea, clear, tol) : std::nullopt;
+                    if (!q) {
+                        return false;
+                    }
+                    approach(*q, approachZ);
+                    b_.feed(Vec3(q->x(), q->y(), z), FeedClass::Plunge, ctx_.feeds.plunge);
+                    b_.feed(Vec3(start.x(), start.y(), z), FeedClass::Cut, ctx_.feeds.cut);
+                    b_.follow(loop, z, FeedClass::Cut, ctx_.feeds.cut);
+                    done();
+                    return true;
+                };
+                if (uncut && room_ && !plungeForbidden && !room_->air.empty()) {
+                    // An open side: down beside the stock, and in through it.
+                    if (fromSlot()) {
+                        continue;
+                    }
+                    if (const auto way = detail::wayIn(*room_, node.loops[loopIndex], r_, tol)) {
+                        approach(way->front(), approachZ);
+                        b_.feed(Vec3(way->front().x(), way->front().y(), z), FeedClass::Plunge,
+                                ctx_.feeds.plunge);
+                        for (std::size_t k = 1; k < way->size(); ++k) {
+                            b_.feed(Vec3((*way)[k].x(), (*way)[k].y(), z), FeedClass::Cut,
+                                    ctx_.feeds.cut);
+                        }
+                        const Polyline fromSide =
+                            geom2d::restartAtNearest(node.loops[loopIndex], way->back());
+                        b_.follow(fromSide, z, FeedClass::Cut, ctx_.feeds.cut);
+                        done();
+                        continue;
+                    }
+                }
                 if (!uncut || p_.entry == EntryKind::Plunge) {
                     // Clean-up over a level already cut, or the plunge the user chose.
                     if (!uncut && p_.entry != EntryKind::Plunge && loop.length() >= 0.5 * d) {
@@ -478,15 +541,28 @@ public:
                 }
                 // Into uncut material only the entry the user chose goes. Where it does not fit
                 // the loop is left uncut, with what can only be reached through it.
-                bool insideCut = anyClear(id);
-                for (int child : node.children) {
-                    insideCut = insideCut || anyClear(child);
-                }
-                const double rh = p_.helixRadius.value_or(kHelixRadiusShare * r_);
+                double rh = p_.helixRadius.value_or(kHelixRadiusShare * r_);
                 if (p_.entry == EntryKind::Helix) {
-                    const auto c = !insideCut && rh > 0.05 * r_
-                                       ? helixCentre(tree, id, loopIndex, rh)
-                                       : std::nullopt;
+                    auto c = !insideCut && rh > 0.05 * r_ ? helixCentre(tree, id, loopIndex, rh)
+                                                          : std::nullopt;
+                    const double least = opt_.minHelixRadius.value_or(rh);
+                    if (!c && !insideCut && least < rh) {
+                        c = helixCentre(tree, id, loopIndex, least);
+                        if (c) {
+                            // As large as fits, to within a fiftieth of the tool's radius.
+                            double tooBig = rh;
+                            rh = least;
+                            while (tooBig - rh > 0.02 * r_) {
+                                const double middle = 0.5 * (rh + tooBig);
+                                if (const auto at = helixCentre(tree, id, loopIndex, middle)) {
+                                    c = at;
+                                    rh = middle;
+                                } else {
+                                    tooBig = middle;
+                                }
+                            }
+                        }
+                    }
                     if (c) {
                         approach(
                             *c + Vec2(rh, 0.0),
@@ -505,15 +581,7 @@ public:
                     rampIn();
                     continue;
                 }
-                // A loop next to one already cut at this depth goes down into that slot, in air,
-                // and feeds across to its start.
-                if (const auto q = insideCut ? slotPoint(tree, id, start, linkArea, clear, tol)
-                                             : std::nullopt) {
-                    approach(*q, approachZ);
-                    b_.feed(Vec3(q->x(), q->y(), z), FeedClass::Plunge, ctx_.feeds.plunge);
-                    b_.feed(Vec3(start.x(), start.y(), z), FeedClass::Cut, ctx_.feeds.cut);
-                    b_.follow(loop, z, FeedClass::Cut, ctx_.feeds.cut);
-                    done();
+                if (fromSlot()) {
                     continue;
                 }
                 left.push_back(id);
@@ -931,6 +999,8 @@ private:
     double r_;
     Options opt_;
     Regions keepOut_;
+    const detail::LevelRoom* room_ = nullptr;
+    Regions clearWay_;
 };
 
 } // namespace
@@ -947,148 +1017,242 @@ struct LevelsCut {
     bool entryTooBig = false;
 };
 
-/// Clears the tool-centre area `allowed` (its loops: `tree`) at each of `levels`, from material
-/// that stands to `topZ`. `aboveTop`: up to where rest machining looks for the first level's
-/// material (infinity from the stock; `topZ` below a floor this toolpath cut).
-LevelsCut clearLevels(toolpath::Toolpath& tp, toolpath::PathBuilder& b, const Regions& allowed,
-                      const LoopTree& tree, const std::vector<double>& levels, double topZ,
-                      double aboveTop, double retract, const PocketParams& p, const Context& ctx,
-                      double progressFrom, double progressTo) {
-    using namespace detail;
-    const double r = ctx.tool.mill.diameter / 2.0;
-    const double tol = ctx.chordTolerance;
-    const geom2d::ClipOptions clip{tol};
-    const double stepover = p.stepoverRatio * 2.0 * r;
-    const bool climb = p.direction == CutDirection::Climb;
-    const Regions reachable = geom2d::offset(allowed, r, clip); // what a round tool can clear
-    PocketCutter cutter(b, p, ctx, allowed, retract);
-    const double noise = std::max(10.0 * tol, 0.01);
-    const std::size_t firstMove = tp.moves.size();
-    Regions notEntered;
+/// Where a pocket's levels are cut, and from what.
+struct LevelsPlan {
+    Regions allowed; ///< Tool centres, where the walls are upright and closed.
+    LoopTree tree;   ///< Its loops.
+    std::vector<double> levels;
+    double topZ = 0.0; ///< The material stands to here.
+    /// Up to where rest machining looks for the first level's material (infinity from the stock;
+    /// `topZ` below a floor this toolpath cut).
+    double aboveTop = 0.0;
+    /// With open sides, or a radius or chamfer at the foot of the walls: each level has its own
+    /// room, `allowed` and `tree` are the lowest level's.
+    const detail::PocketRoom* room = nullptr;
+};
 
-    LevelsCut done;
-    for (std::size_t li = 0; li < levels.size(); ++li) {
+/// Clears the levels of `plan`, one at each cutNext().
+class LevelsCutter {
+public:
+    LevelsCutter(toolpath::Toolpath& tp, toolpath::PathBuilder& b, const LevelsPlan& plan,
+                 double retract, const PocketParams& p, const Context& ctx)
+        : tp_(tp), b_(b), plan_(plan), retract_(retract), p_(p), ctx_(ctx),
+          r_(ctx.tool.mill.diameter / 2.0), clip_{ctx.chordTolerance},
+          stepover_(p.stepoverRatio * 2.0 * r_), noise_(std::max(10.0 * ctx.chordTolerance, 0.01)),
+          // what a round tool can clear
+          reachable_(geom2d::offset(plan.allowed, r_, clip_)),
+          cutter_(b, p, ctx, plan.allowed, retract), firstMove_(tp.moves.size()) {
+        PocketCutter::Options options;
+        options.minHelixRadius = p.minHelixRadius;
+        cutter_.setOptions(std::move(options));
+    }
+
+    bool finished() const { return next_ >= plan_.levels.size(); }
+
+    /// `another` pocket's levels were cut since this one's last: the tool is not over it.
+    void cutNext(bool another = false) {
+        using namespace detail;
+        const double tol = ctx_.chordTolerance;
+        const bool climb = p_.direction == CutDirection::Climb;
+        const std::vector<double>& levels = plan_.levels;
+        const std::size_t li = next_++;
         const double z = levels[li];
-        const double approachZ = (li == 0 ? topZ : levels[li - 1]) + ctx.heights.entry();
-        const std::size_t levelFirstMove = tp.moves.size();
-        const Vec3 levelStart = b.position();
-        done.lastFirstMove = levelFirstMove;
-        done.lastStart = levelStart;
+        const double approachZ = (li == 0 ? plan_.topZ : levels[li - 1]) + ctx_.heights.entry();
+        const std::size_t levelFirstMove = tp_.moves.size();
+        const Vec3 levelStart = b_.position();
+        done_.lastFirstMove = levelFirstMove;
+        done_.lastStart = levelStart;
+        cutter_.setClearWay(another ? Regions{} : std::exchange(clearWay_, {}));
 
         // Rest machining: clear only tool-centre positions within reach of remaining material.
         // Every reachable remaining point x has a centre c in `allowed` with |x - c| <= R, and c
         // lies in allowed ∩ (remaining ⊕ R), so loops of that area plus the residual clean-up
         // below (targeting the remaining material) sweep all of it.
-        const LoopTree* levelTree = &tree;
-        Regions levelTarget = reachable;
+        const LoopTree* levelTree = &plan_.tree;
+        Regions levelTarget = reachable_;
         // Where obstacles forbid the tool at this height (DL-0034), the level is cleared around
         // them: its own area, loops and what it can reach.
-        const Regions* levelAllowed = &allowed;
+        const Regions* levelAllowed = &plan_.allowed;
         Regions keptAllowed;
         LoopTree keptTree;
-        if (!p.keepOut.empty()) {
+        LevelRoom room;
+        if (plan_.room) {
+            room = plan_.room->at(z); // around the obstacles too
+            keptAllowed = room.centres;
+        } else if (!p_.keepOut.empty()) {
             Regions all;
-            for (const KeepOut& k : p.keepOut) {
+            for (const KeepOut& k : p_.keepOut) {
                 if (k.at) {
-                    all = geom2d::unite(all, k.at(z), clip);
+                    all = geom2d::unite(all, k.at(z), clip_);
                 }
             }
             if (!all.empty()) {
-                keptAllowed = geom2d::subtract(allowed, all, clip);
+                keptAllowed = geom2d::subtract(plan_.allowed, all, clip_);
                 keptAllowed =
-                    geom2d::offset(geom2d::offset(keptAllowed, -noise, clip), noise, clip);
-                std::erase_if(keptAllowed, [](const Region& piece) { return piece.area() < 1e-3; });
-                if (keptAllowed.empty()) {
-                    continue;
-                }
-                keptTree = buildLoopTree(keptAllowed, stepover, climb, tol, ctx.cancel);
-                if (keptTree.order.empty()) {
-                    continue;
-                }
-                levelAllowed = &keptAllowed;
-                levelTree = &keptTree;
-                levelTarget = geom2d::offset(keptAllowed, r, clip);
+                    geom2d::offset(geom2d::offset(keptAllowed, -noise_, clip_), noise_, clip_);
+                levelAllowed = nullptr;
             }
         }
-        cutter.setAllowed(*levelAllowed);
+        if (plan_.room || !levelAllowed) {
+            std::erase_if(keptAllowed, [](const Region& piece) { return piece.area() < 1e-3; });
+            if (keptAllowed.empty()) {
+                return;
+            }
+            keptTree = buildLoopTree(keptAllowed, stepover_, climb, tol, ctx_.cancel);
+            if (keptTree.order.empty()) {
+                return;
+            }
+            levelAllowed = &keptAllowed;
+            levelTree = &keptTree;
+            levelTarget = geom2d::offset(keptAllowed, r_, clip_);
+        }
+        cutter_.setAllowed(*levelAllowed);
+        cutter_.setRoom(plan_.room ? &room : nullptr);
         LoopTree restTree;
         Regions plungeForbidden;
-        if (p.restMaterial) {
-            const double zAbove = li == 0 ? aboveTop : levels[li - 1];
-            Regions remaining = geom2d::intersect(p.restMaterial(z, zAbove), levelTarget, clip);
-            const double opening = std::max(noise, p.restOpening);
-            remaining = geom2d::offset(geom2d::offset(remaining, -opening, clip), opening, clip);
+        if (p_.restMaterial) {
+            const double zAbove = li == 0 ? plan_.aboveTop : levels[li - 1];
+            Regions remaining = geom2d::intersect(p_.restMaterial(z, zAbove), levelTarget, clip_);
+            const double opening = std::max(noise_, p_.restOpening);
+            remaining = geom2d::offset(geom2d::offset(remaining, -opening, clip_), opening, clip_);
             std::erase_if(remaining, [](const Region& piece) { return piece.area() < 1e-3; });
             if (remaining.empty()) {
-                continue;
+                return;
             }
             // Centres reach a little past the material so each region has a rim in air to
             // plunge into; plunges stay clear of all material above this level.
-            const double rim = std::max(noise, 0.2 * r);
+            const double rim = std::max(noise_, 0.2 * r_);
             const Regions centres =
-                geom2d::intersect(*levelAllowed, geom2d::offset(remaining, r + rim, clip), clip);
+                geom2d::intersect(*levelAllowed, geom2d::offset(remaining, r_ + rim, clip_), clip_);
             if (centres.empty()) {
-                continue;
+                return;
             }
-            restTree = buildLoopTree(centres, stepover, climb, tol, ctx.cancel);
+            restTree = buildLoopTree(centres, stepover_, climb, tol, ctx_.cancel);
             if (restTree.order.empty()) {
-                continue;
+                return;
             }
-            Regions above = p.restMaterial(z, std::numeric_limits<double>::infinity());
-            above = geom2d::offset(geom2d::offset(above, -opening, clip), opening, clip);
-            plungeForbidden = geom2d::offset(above, r + 0.5 * rim, clip);
+            Regions above = p_.restMaterial(z, std::numeric_limits<double>::infinity());
+            above = geom2d::offset(geom2d::offset(above, -opening, clip_), opening, clip_);
+            plungeForbidden = geom2d::offset(above, r_ + 0.5 * rim, clip_);
             levelTree = &restTree;
             levelTarget = remaining;
         }
-        done.any = true;
-        const Regions left =
-            cutter.cut(*levelTree, z, approachZ, true, p.restMaterial ? &plungeForbidden : nullptr);
+        done_.any = true;
+        const Regions left = cutter_.cut(*levelTree, z, approachZ, true,
+                                         p_.restMaterial ? &plungeForbidden : nullptr);
         if (!left.empty()) {
-            notEntered = geom2d::unite(notEntered, left, clip);
+            notEntered_ = geom2d::unite(notEntered_, left, clip_);
         }
 
         // Residual clean-up. Loops of S = allowed ∩ (residual ⊕ R) with a stepover of at most R
         // sweep every reachable point of the residual (see the design log), so a mini-pocket of S
         // removes what wide stepovers leave near corners and the medial axis.
         for (int pass = 0; pass < 2; ++pass) {
-            const auto paths = pathsAtDepth(tp, levelFirstMove, levelStart, z, tol);
-            Regions residual = geom2d::subtract(levelTarget, geom2d::sweep(paths, r, clip), clip);
-            residual = geom2d::offset(geom2d::offset(residual, -noise, clip), noise, clip);
+            const auto paths = pathsAtDepth(tp_, levelFirstMove, levelStart, z, tol);
+            Regions residual =
+                geom2d::subtract(levelTarget, geom2d::sweep(paths, r_, clip_), clip_);
+            residual = geom2d::offset(geom2d::offset(residual, -noise_, clip_), noise_, clip_);
             std::erase_if(residual, [](const Region& piece) { return piece.area() < 1e-3; });
             if (residual.empty()) {
                 break;
             }
             // Not where the entry chosen could not go: the clean-up enters as over a cut floor.
             const Regions cleanupArea = geom2d::subtract(
-                geom2d::intersect(*levelAllowed, geom2d::offset(residual, r + noise, clip), clip),
-                left, clip);
+                geom2d::intersect(*levelAllowed, geom2d::offset(residual, r_ + noise_, clip_),
+                                  clip_),
+                left, clip_);
             if (cleanupArea.empty()) {
                 break;
             }
             const LoopTree cleanup =
-                buildLoopTree(cleanupArea, std::min(stepover, 0.9 * r), climb, tol, ctx.cancel);
-            cutter.setKeepOut(left);
-            cutter.cut(cleanup, z, approachZ, false);
+                buildLoopTree(cleanupArea, std::min(stepover_, 0.9 * r_), climb, tol, ctx_.cancel);
+            cutter_.setKeepOut(left);
+            cutter_.cut(cleanup, z, approachZ, false);
         }
-        b.retractTo(retract);
-        ctx.progress.report(progressFrom + (progressTo - progressFrom) *
-                                               static_cast<double>(li + 1) / levels.size(),
-                            "Pocket");
+        if (p_.stayDown && !finished()) {
+            // Over what this level cleared, and where the way in goes down beside the stock.
+            Regions cleared =
+                geom2d::sweep(pathsAtDepth(tp_, levelFirstMove, levelStart, z, tol), r_, clip_);
+            if (!room.air.empty()) {
+                cleared = geom2d::unite(cleared, geom2d::offset(room.air, r_, clip_), clip_);
+                cleared = geom2d::unite(
+                    cleared,
+                    geom2d::subtract(geom2d::offset(room.wide, r_, clip_), p_.stockOutline, clip_),
+                    clip_);
+            }
+            clearWay_ = geom2d::offset(cleared, -(r_ - 4.0 * tol), clip_);
+            return;
+        }
+        b_.retractTo(retract_);
     }
-    if (!notEntered.empty()) {
-        // The loops cut lie on the piece's edge or inside it.
-        const auto cutIn = [&](const Region& piece) {
-            return std::any_of(tp.moves.begin() + static_cast<std::ptrdiff_t>(firstMove),
-                               tp.moves.end(), [&](const toolpath::Move& m) {
-                                   return m.feedClass == FeedClass::Cut &&
-                                          piece.contains(m.end.head<2>(), 4.0 * tol);
-                               });
-        };
-        done.entryTooBig = std::any_of(allowed.begin(), allowed.end(), [&](const Region& piece) {
-            return !cutIn(piece) && !geom2d::intersect(notEntered, Regions{piece}, clip).empty();
-        });
+
+    /// Once all the levels are cut.
+    LevelsCut finish() {
+        if (!notEntered_.empty()) {
+            // The loops cut lie on the piece's edge or inside it.
+            const auto cutIn = [&](const Region& piece) {
+                return std::any_of(tp_.moves.begin() + static_cast<std::ptrdiff_t>(firstMove_),
+                                   tp_.moves.end(), [&](const toolpath::Move& m) {
+                                       return m.feedClass == FeedClass::Cut &&
+                                              piece.contains(m.end.head<2>(),
+                                                             4.0 * ctx_.chordTolerance);
+                                   });
+            };
+            done_.entryTooBig =
+                std::any_of(plan_.allowed.begin(), plan_.allowed.end(), [&](const Region& piece) {
+                    return !cutIn(piece) &&
+                           !geom2d::intersect(notEntered_, Regions{piece}, clip_).empty();
+                });
+        }
+        return done_;
     }
-    return done;
+
+private:
+    toolpath::Toolpath& tp_;
+    toolpath::PathBuilder& b_;
+    const LevelsPlan& plan_;
+    double retract_;
+    const PocketParams& p_;
+    const Context& ctx_;
+    double r_;
+    geom2d::ClipOptions clip_;
+    double stepover_;
+    double noise_;
+    Regions reachable_;
+    PocketCutter cutter_;
+    std::size_t firstMove_;
+    std::size_t next_ = 0;
+    Regions notEntered_;
+    Regions clearWay_;
+    LevelsCut done_;
+};
+
+/// Where the tool starts for the first level of `plan`.
+Vec2 startOf(const LevelsPlan& plan, const PocketParams& p, const Context& ctx) {
+    const LoopTree* tree = &plan.tree;
+    detail::LevelRoom room;
+    LoopTree first;
+    if (plan.room) {
+        room = plan.room->at(plan.levels.front());
+        first = buildLoopTree(room.centres, p.stepoverRatio * ctx.tool.mill.diameter,
+                              p.direction == CutDirection::Climb, ctx.chordTolerance, ctx.cancel);
+        if (!first.order.empty()) {
+            tree = &first;
+            if (!p.restMaterial) {
+                const Node& node = first.nodes[static_cast<std::size_t>(first.order.front())];
+                if (const auto way =
+                        detail::wayIn(room, node.loops.front(), 0.5 * ctx.tool.mill.diameter,
+                                      ctx.chordTolerance)) {
+                    return way->front();
+                }
+            }
+        }
+    }
+    return tree->nodes[static_cast<std::size_t>(tree->order.front())]
+        .loops.back()
+        .vertices()
+        .front()
+        .p;
 }
 
 /// The radius of the tool, once it and the stepover will do for a pocket.
@@ -1107,23 +1271,15 @@ std::string entryWarning(const std::string& floorHeights) {
     return fmt::format("the entry does not fit in the pocket at Z {}", floorHeights);
 }
 
+std::string tooNarrowWarning(std::size_t narrow, std::size_t all, const std::string& height) {
+    return fmt::format("the tool does not fit in {} of the {} pockets at Z {}", narrow, all,
+                       height);
+}
+
 /// Floors nearer in height than this lie at the same height [mm].
 constexpr double kSameFloor = 1e-6;
 
-/// `a` and `b` as one area: united, with the hairline between edges they share (each outline is
-/// traced on its own, within `slack` of the edge) filled. An offset would keep the tool a radius
-/// off that hairline. Filled only within `slack` of both, so no outer wall moves.
-Regions uniteAcrossSharedEdges(const Regions& a, const Regions& b, double slack,
-                               const geom2d::ClipOptions& clip) {
-    const auto grownRest = [&](const Regions& of, const Regions& less) {
-        // Opened: walls the two have in common leave specks that are not part of either's rest.
-        Regions rest = geom2d::offset(geom2d::subtract(of, less, clip), -slack, clip);
-        return geom2d::offset(rest, 2.0 * slack, clip);
-    };
-    Regions out = geom2d::unite(a, b, clip);
-    const Regions seam = geom2d::intersect(grownRest(a, b), grownRest(b, a), clip);
-    return seam.empty() ? out : geom2d::unite(out, seam, clip);
-}
+using detail::uniteAcrossSharedEdges;
 
 /// One connected face area of a floor.
 struct FloorPiece {
@@ -1211,7 +1367,12 @@ public:
         std::vector<std::size_t> all(pieces_.size());
         std::iota(all.begin(), all.end(), std::size_t{0});
         total_ = all.size();
-        clear(all, {topZ, std::numeric_limits<double>::infinity()});
+        const Top top{topZ, std::numeric_limits<double>::infinity()};
+        if (p_.order == PocketOrder::ByLevel) {
+            clearByLevel(pocketsOf(all, top, nullptr));
+        } else {
+            clear(pocketsOf(all, top, nullptr));
+        }
         if (b_) {
             b_->retractTo(ctx_.heights.clearance);
         }
@@ -1220,10 +1381,7 @@ public:
                 fmt::format("nothing to cut at Z {}: the pocket top is at or below its floor",
                             heightsText(uncutFloors_)));
         }
-        if (!tooNarrow_.empty()) {
-            tp_.warnings.push_back(fmt::format("the tool does not fit in the pocket at Z {}",
-                                               heightsText(tooNarrow_)));
-        }
+        warnTooNarrow();
         if (!notEntered_.empty()) {
             tp_.warnings.push_back(entryWarning(heightsText(notEntered_)));
         }
@@ -1251,6 +1409,32 @@ private:
         return out;
     }
 
+    /// The heights of the pockets the tool does not fit in; where it fits in another one at that
+    /// height, how many they are.
+    void warnTooNarrow() {
+        std::vector<double> none;
+        std::vector<double> some;
+        for (const double z : tooNarrow_) {
+            const auto here = [&](double other) {
+                return std::abs(other - z) <= kSameFloor;
+            };
+            const auto narrow = std::count_if(tooNarrow_.begin(), tooNarrow_.end(), here);
+            const auto all = std::count_if(mouths_.begin(), mouths_.end(), here);
+            if (all <= narrow) {
+                none.push_back(z);
+            } else if (std::none_of(some.begin(), some.end(), here)) {
+                some.push_back(z);
+                tp_.warnings.push_back(tooNarrowWarning(static_cast<std::size_t>(narrow),
+                                                        static_cast<std::size_t>(all),
+                                                        lengthText(z, ctx_.unit)));
+            }
+        }
+        if (!none.empty()) {
+            tp_.warnings.push_back(
+                fmt::format("the tool does not fit in the pocket at Z {}", heightsText(none)));
+        }
+    }
+
     Regions opening(const std::vector<std::size_t>& set) const {
         return openingOver(floors_, pieces_, set, ctx_.chordTolerance);
     }
@@ -1261,12 +1445,29 @@ private:
         Regions swept; ///< What the tool went over at that height.
     };
 
-    /// Whether `floor` left none of the material over `mouth`, the opening of a pocket going
-    /// down from it. Some stays where the entry did not fit or an obstacle was in the way.
-    bool clearedOver(const CutFloor& floor, const Region& mouth) const {
+    /// The pockets to cut next to one another: one connected opening each.
+    struct Pocket {
+        std::vector<std::size_t> set;
+        Region mouth;
+        Top top;
+    };
+
+    /// Whether `floor` left none of the material over `pocket`, which goes down from it. Some stays
+    /// where the entry did not fit or an obstacle was in the way.
+    bool clearedOver(const CutFloor& floor, const Pocket& pocket) const {
         const double r = ctx_.tool.mill.diameter / 2.0;
-        const Regions reach = geom2d::offset(
-            geom2d::offset(Regions{mouth}, -(r + p_.stockToLeaveXY), clip_), r, clip_);
+        const Regions mouth{pocket.mouth};
+        Regions reach;
+        if (const auto room = roomFor(pocket.set, mouth)) {
+            const double bottom = highestOf(pieces_, pocket.set) + p_.stockToLeaveZ;
+            reach = geom2d::offset(room->at(bottom).centres, r, clip_);
+            if (!p_.stockOutline.empty()) {
+                reach = geom2d::intersect(reach, p_.stockOutline, clip_);
+            }
+        } else {
+            reach =
+                geom2d::offset(geom2d::offset(mouth, -(r + p_.stockToLeaveXY), clip_), r, clip_);
+        }
         Regions standing = geom2d::subtract(reach, floor.swept, clip_);
         double noise = std::max(10.0 * ctx_.chordTolerance, 0.01);
         if (p_.restMaterial) {
@@ -1277,16 +1478,13 @@ private:
         return geom2d::offset(standing, -noise, clip_).empty();
     }
 
-    /// Clears the pockets that the floors of `set` make, one after another, the nearest next:
-    /// each from `cut`, the floor above it, where that is clear over it, else from `top`.
-    void clear(const std::vector<std::size_t>& set, const Top& top, const CutFloor* cut = nullptr) {
-        struct Pocket {
-            std::vector<std::size_t> set;
-            Region mouth;
-        };
+    /// The pockets that the floors of `set` make, each from `cut`, the floor above it, where that
+    /// is clear over it, else from `top`.
+    std::vector<Pocket> pocketsOf(const std::vector<std::size_t>& set, const Top& top,
+                                  const CutFloor* cut) const {
         std::vector<Pocket> pockets;
         for (Region& mouth : opening(set)) {
-            pockets.push_back({{}, std::move(mouth)});
+            pockets.push_back({{}, std::move(mouth), top});
         }
         for (const std::size_t k : set) {
             const Vec2 inside = geom2d::interiorPoint(pieces_[k].area, ctx_.chordTolerance);
@@ -1298,6 +1496,25 @@ private:
             }
         }
         std::erase_if(pockets, [](const Pocket& pocket) { return pocket.set.empty(); });
+        for (Pocket& pocket : pockets) {
+            if (cut && clearedOver(*cut, pocket)) {
+                pocket.top = {cut->z, cut->z};
+            }
+        }
+        return pockets;
+    }
+
+    /// How far the tool is from a pocket.
+    double distanceTo(const Region& mouth) const {
+        const Vec2 here = b_->position().head<2>();
+        return mouth.contains(here, ctx_.chordTolerance)
+                   ? 0.0
+                   : geom2d::closestPoint(mouth.outer, here).distance;
+    }
+
+    /// Clears `pockets` one after another, the nearest next, each down to its highest floor over
+    /// its whole opening, then what goes deeper from there.
+    void clear(std::vector<Pocket> pockets) {
         while (!pockets.empty()) {
             // The first pocket of all is the first floor's.
             auto next = pockets.begin();
@@ -1306,15 +1523,9 @@ private:
                     pockets.begin(), pockets.end(),
                     [](const Pocket& a, const Pocket& b) { return a.set.front() < b.set.front(); });
             } else {
-                const Vec2 here = b_->position().head<2>();
-                const auto distance = [&](const Pocket& pocket) {
-                    return pocket.mouth.contains(here, ctx_.chordTolerance)
-                               ? 0.0
-                               : geom2d::closestPoint(pocket.mouth.outer, here).distance;
-                };
                 double best = std::numeric_limits<double>::infinity();
                 for (auto it = pockets.begin(); it != pockets.end(); ++it) {
-                    const double d = distance(*it);
+                    const double d = distanceTo(it->mouth);
                     if (d < best) {
                         best = d;
                         next = it;
@@ -1323,69 +1534,184 @@ private:
             }
             const Pocket one = std::move(*next);
             pockets.erase(next);
-            clearPocket(one.set, cut && clearedOver(*cut, one.mouth) ? Top{cut->z, cut->z} : top);
+            Job job = jobFor(one);
+            while (!job.finished()) {
+                cutLevel(job, false);
+            }
+            const std::optional<CutFloor> floor = finish(job);
+            if (!job.deeper.empty()) {
+                // What is not cleared over goes from where the whole pocket did.
+                clear(pocketsOf(job.deeper, one.top, floor ? &*floor : nullptr));
+            }
         }
     }
 
-    /// Clears one pocket down to its highest floor over its whole opening, then what goes deeper
-    /// from there.
-    void clearPocket(const std::vector<std::size_t>& set, const Top& top) {
-        ctx_.cancel.throwIfCancelled();
-        const double floorZ = highestOf(pieces_, set);
-        std::vector<std::size_t> deeper;
-        for (const std::size_t k : set) {
-            if (pieces_[k].z < floorZ - kSameFloor) {
-                deeper.push_back(k);
+    /// Clears `pockets` level by level: of all there are the highest level next, the nearest
+    /// pocket's first. What goes deeper in one joins them once its highest floor is cut.
+    void clearByLevel(std::vector<Pocket> pockets) {
+        std::vector<std::unique_ptr<Job>> jobs;
+        const auto add = [&](const std::vector<Pocket>& more, const auto& self) -> void {
+            for (const Pocket& pocket : more) {
+                auto job = std::make_unique<Job>(jobFor(pocket));
+                if (!job->finished()) {
+                    jobs.push_back(std::move(job));
+                } else if (!job->deeper.empty()) {
+                    self(pocketsOf(job->deeper, pocket.top, nullptr), self);
+                }
+            }
+        };
+        std::sort(pockets.begin(), pockets.end(),
+                  [](const Pocket& a, const Pocket& b) { return a.set.front() < b.set.front(); });
+        add(pockets, add);
+        const Job* last = nullptr;
+        while (!jobs.empty()) {
+            double highest = -std::numeric_limits<double>::infinity();
+            for (const auto& job : jobs) {
+                highest = std::max(highest, job->nextZ());
+            }
+            auto next = jobs.end();
+            double best = std::numeric_limits<double>::infinity();
+            for (auto it = jobs.begin(); it != jobs.end(); ++it) {
+                if ((*it)->nextZ() < highest - kSameFloor) {
+                    continue;
+                }
+                const double d = b_ ? distanceTo((*it)->mouth) : 0.0;
+                if (next == jobs.end() || d < best) {
+                    best = d;
+                    next = it;
+                }
+            }
+            Job& job = **next;
+            cutLevel(job, last != &job);
+            last = &job;
+            if (job.finished()) {
+                const std::optional<CutFloor> floor = finish(job);
+                const std::unique_ptr<Job> cut = std::move(*next);
+                jobs.erase(next);
+                last = nullptr;
+                if (!cut->deeper.empty()) {
+                    add(pocketsOf(cut->deeper, cut->top, floor ? &*floor : nullptr), add);
+                }
             }
         }
-        const double from = static_cast<double>(donePieces_) / static_cast<double>(total_);
-        donePieces_ += set.size() - deeper.size();
-        const double to = static_cast<double>(donePieces_) / static_cast<double>(total_);
+    }
+
+    /// One pocket on its way down to its highest floor.
+    struct Job {
+        Region mouth;
+        Top top;
+        double floorZ = 0.0;
+        std::vector<std::size_t> deeper; ///< What goes on from there.
+        std::unique_ptr<detail::PocketRoom> room;
+        std::unique_ptr<LevelsPlan> plan;     ///< Null: nothing to cut.
+        std::unique_ptr<LevelsCutter> cutter; ///< From the first level on.
+        std::size_t cut = 0;                  ///< Levels.
+        double from = 0.0;                    ///< Progress.
+        double to = 0.0;
+
+        bool finished() const { return !plan || cut == plan->levels.size(); }
+        double nextZ() const { return plan->levels[cut]; }
+    };
+
+    Job jobFor(const Pocket& pocket) {
+        ctx_.cancel.throwIfCancelled();
+        const std::vector<std::size_t>& set = pocket.set;
+        Job job;
+        job.mouth = pocket.mouth;
+        job.top = pocket.top;
+        job.floorZ = highestOf(pieces_, set);
+        for (const std::size_t k : set) {
+            if (pieces_[k].z < job.floorZ - kSameFloor) {
+                job.deeper.push_back(k);
+            }
+        }
+        job.from = static_cast<double>(donePieces_) / static_cast<double>(total_);
+        donePieces_ += set.size() - job.deeper.size();
+        job.to = static_cast<double>(donePieces_) / static_cast<double>(total_);
 
         const double r = ctx_.tool.mill.diameter / 2.0;
-        const Regions allowed = geom2d::offset(opening(set), -(r + p_.stockToLeaveXY), clip_);
-        if (allowed.empty()) {
+        const double bottom = job.floorZ + p_.stockToLeaveZ;
+        auto plan = std::make_unique<LevelsPlan>();
+        const Regions area = opening(set);
+        job.room = roomFor(set, area);
+        plan->room = job.room.get();
+        plan->allowed = job.room ? job.room->at(bottom).centres
+                                 : geom2d::offset(area, -(r + p_.stockToLeaveXY), clip_);
+        mouths_.push_back(job.floorZ);
+        if (plan->allowed.empty()) {
             // Nor in what goes deeper: it is narrower still.
             for (const std::size_t k : set) {
                 tooNarrow_.push_back(pieces_[k].z);
             }
-            donePieces_ += deeper.size();
-            return;
+            donePieces_ += job.deeper.size();
+            job.deeper.clear();
+            return job;
         }
-        const double bottom = floorZ + p_.stockToLeaveZ;
-        const std::vector<double> levels = depthLevels(top.z, bottom, p_.stepDown);
-        if (levels.empty()) {
-            uncutFloors_.push_back(floorZ);
-            if (!deeper.empty()) {
-                clear(deeper, top);
+        plan->levels = depthLevels(pocket.top.z, bottom, p_.stepDown);
+        if (plan->levels.empty()) {
+            uncutFloors_.push_back(job.floorZ);
+            return job;
+        }
+        plan->tree =
+            buildLoopTree(plan->allowed, p_.stepoverRatio * 2.0 * r,
+                          p_.direction == CutDirection::Climb, ctx_.chordTolerance, ctx_.cancel);
+        plan->topZ = pocket.top.z;
+        plan->aboveTop = pocket.top.restAbove;
+        job.plan = std::move(plan);
+        return job;
+    }
+
+    /// The room in the pocket over the pieces `set`, when its walls are not upright and closed.
+    std::unique_ptr<detail::PocketRoom> roomFor(const std::vector<std::size_t>& set,
+                                                const Regions& area) const {
+        std::vector<const PocketFloor*> floors;
+        for (const std::size_t k : set) {
+            const PocketFloor* floor = &floors_[pieces_[k].floor];
+            if (std::find(floors.begin(), floors.end(), floor) == floors.end()) {
+                floors.push_back(floor);
             }
-            return;
         }
-        const LoopTree tree =
-            buildLoopTree(allowed, p_.stepoverRatio * 2.0 * r, p_.direction == CutDirection::Climb,
-                          ctx_.chordTolerance, ctx_.cancel);
+        auto room = std::make_unique<detail::PocketRoom>(floors, area, p_, ctx_);
+        return room->plain() ? nullptr : std::move(room);
+    }
+
+    /// The next level of a pocket; `another`: the tool was last in another one.
+    void cutLevel(Job& job, bool another) {
         if (!b_) {
-            tp_.start.head<2>() = tree.nodes[static_cast<std::size_t>(tree.order.front())]
-                                      .loops.back()
-                                      .vertices()
-                                      .front()
-                                      .p;
+            tp_.start.head<2>() = startOf(*job.plan, p_, ctx_);
             b_.emplace(tp_);
         }
-        const LevelsCut cut = clearLevels(tp_, *b_, allowed, tree, levels, top.z, top.restAbove,
-                                          retract_, p_, ctx_, from, to);
+        if (!job.cutter) {
+            job.cutter = std::make_unique<LevelsCutter>(tp_, *b_, *job.plan, retract_, p_, ctx_);
+        }
+        if (another) {
+            b_->retractTo(retract_);
+        }
+        job.cutter->cutNext(another);
+        ++job.cut;
+        ctx_.progress.report(job.from + (job.to - job.from) * static_cast<double>(job.cut) /
+                                            static_cast<double>(job.plan->levels.size()),
+                             "Pocket");
+    }
+
+    /// What the tool went over on a pocket's floor, for what goes deeper.
+    std::optional<CutFloor> finish(Job& job) {
+        if (!job.plan) {
+            return std::nullopt;
+        }
+        const LevelsCut cut = job.cutter->finish();
         cutAnything_ = cutAnything_ || cut.any;
         if (cut.entryTooBig) {
-            notEntered_.push_back(floorZ);
+            notEntered_.push_back(job.floorZ);
         }
-        if (deeper.empty()) {
-            return;
+        if (job.deeper.empty()) {
+            return std::nullopt;
         }
-        const CutFloor cutFloor{
-            bottom, geom2d::sweep(detail::pathsAtDepth(tp_, cut.lastFirstMove, cut.lastStart,
-                                                       bottom, ctx_.chordTolerance),
-                                  r, clip_)};
-        clear(deeper, top, &cutFloor);
+        const double bottom = job.floorZ + p_.stockToLeaveZ;
+        return CutFloor{bottom,
+                        geom2d::sweep(detail::pathsAtDepth(tp_, cut.lastFirstMove, cut.lastStart,
+                                                           bottom, ctx_.chordTolerance),
+                                      ctx_.tool.mill.diameter / 2.0, clip_)};
     }
 
     toolpath::Toolpath& tp_;
@@ -1399,43 +1725,65 @@ private:
     std::size_t total_ = 0;
     std::size_t donePieces_ = 0;
     bool cutAnything_ = false;
+    std::vector<double> mouths_; ///< The floor of every pocket looked at.
     std::vector<double> uncutFloors_;
     std::vector<double> tooNarrow_;
     std::vector<double> notEntered_;
 };
 
-/// The pocket() on an area; `entryTooBig` as LevelsCut's.
+/// What the pocket() on an area found.
+struct AreaCut {
+    bool entryTooBig = false;  ///< As LevelsCut's.
+    std::size_t tooNarrow = 0; ///< Pockets the tool does not fit in, with others it does.
+};
+
+/// The pocket() on an area; `room`: when its walls are not upright and closed.
 toolpath::Toolpath pocketOn(const Regions& pocketArea, double topZ, double bottomZ,
-                            const PocketParams& p, const Context& ctx, bool& entryTooBig) {
+                            const PocketParams& p, const Context& ctx,
+                            const detail::PocketRoom* room, AreaCut& found) {
     using namespace detail;
     const double r = checkPocket(pocketArea.empty(), p, ctx);
     const double tol = ctx.chordTolerance;
 
-    const Regions allowed = geom2d::offset(pocketArea, -(r + p.stockToLeaveXY), {tol});
+    LevelsPlan plan;
+    plan.room = room;
+    plan.allowed = room ? room->at(bottomZ + p.stockToLeaveZ).centres
+                        : geom2d::offset(pocketArea, -(r + p.stockToLeaveXY), {tol});
     toolpath::Toolpath tp = beginToolpath(ctx, "pocket2d", pocketArea.front().bounds().center());
-    if (allowed.empty()) {
+    if (plan.allowed.empty()) {
         tp.warnings.push_back("the tool does not fit in the pocket");
         return tp;
     }
-    const LoopTree tree = buildLoopTree(allowed, p.stepoverRatio * 2.0 * r,
-                                        p.direction == CutDirection::Climb, tol, ctx.cancel);
-    const auto levels = depthLevels(topZ, bottomZ + p.stockToLeaveZ, p.stepDown);
-    if (levels.empty()) {
+    for (const Region& mouth : pocketArea) {
+        if (geom2d::intersect(geom2d::offset(plan.allowed, r, {tol}), Regions{mouth}, {tol})
+                .empty()) {
+            ++found.tooNarrow;
+        }
+    }
+    plan.tree = buildLoopTree(plan.allowed, p.stepoverRatio * 2.0 * r,
+                              p.direction == CutDirection::Climb, tol, ctx.cancel);
+    plan.levels = depthLevels(topZ, bottomZ + p.stockToLeaveZ, p.stepDown);
+    if (plan.levels.empty()) {
         tp.warnings.push_back("nothing to cut: the pocket top is at or below its floor");
         return tp;
     }
-    tp.start.head<2>() =
-        tree.nodes[static_cast<std::size_t>(tree.order.front())].loops.back().vertices().front().p;
+    plan.topZ = topZ;
+    plan.aboveTop = std::numeric_limits<double>::infinity();
+    tp.start.head<2>() = startOf(plan, p, ctx);
 
     toolpath::PathBuilder b(tp);
     const double retract = std::max(ctx.heights.retract, topZ + ctx.heights.feedClearance);
-    const LevelsCut cut =
-        clearLevels(tp, b, allowed, tree, levels, topZ, std::numeric_limits<double>::infinity(),
-                    retract, p, ctx, 0.0, 1.0);
+    LevelsCutter cutter(tp, b, plan, retract, p, ctx);
+    for (std::size_t k = 0; !cutter.finished(); ++k) {
+        cutter.cutNext();
+        ctx.progress.report(static_cast<double>(k + 1) / static_cast<double>(plan.levels.size()),
+                            "Pocket");
+    }
+    const LevelsCut cut = cutter.finish();
     if (!cut.any) {
         tp.warnings.push_back("no remaining material to cut");
     }
-    entryTooBig = cut.entryTooBig;
+    found.entryTooBig = cut.entryTooBig;
     b.retractTo(ctx.heights.clearance);
     return tp;
 }
@@ -1444,8 +1792,8 @@ toolpath::Toolpath pocketOn(const Regions& pocketArea, double topZ, double botto
 
 toolpath::Toolpath pocket(const Regions& pocketArea, double topZ, double bottomZ,
                           const PocketParams& p, const Context& ctx) {
-    bool entryTooBig = false;
-    return pocketOn(pocketArea, topZ, bottomZ, p, ctx, entryTooBig);
+    AreaCut found;
+    return pocketOn(pocketArea, topZ, bottomZ, p, ctx, nullptr, found);
 }
 
 Regions pocketOpening(const std::vector<PocketFloor>& floors, double chordTolerance) {
@@ -1464,16 +1812,26 @@ toolpath::Toolpath pocket(const std::vector<PocketFloor>& floors, double topZ,
     const auto [low, high] = std::ranges::minmax_element(floors, {}, &PocketFloor::z);
     if (high->z - low->z <= kSameFloor) {
         Regions area;
+        std::vector<const PocketFloor*> all;
         for (const PocketFloor& floor : floors) {
             area =
                 area.empty() ? floor.area : geom2d::unite(area, floor.area, {ctx.chordTolerance});
+            all.push_back(&floor);
         }
-        bool entryTooBig = false;
-        toolpath::Toolpath tp = pocketOn(area, topZ, floors.front().z, p, ctx, entryTooBig);
-        if (entryTooBig) {
-            tp.warnings.push_back(entryWarning(lengthText(floors.front().z, ctx.unit)));
+        if (area.size() == 1 || p.order == PocketOrder::ByLevel) {
+            const detail::PocketRoom room(all, area, p, ctx);
+            AreaCut found;
+            toolpath::Toolpath tp = pocketOn(area, topZ, floors.front().z, p, ctx,
+                                             room.plain() ? nullptr : &room, found);
+            const std::string z = lengthText(floors.front().z, ctx.unit);
+            if (found.tooNarrow > 0) {
+                tp.warnings.push_back(tooNarrowWarning(found.tooNarrow, area.size(), z));
+            }
+            if (found.entryTooBig) {
+                tp.warnings.push_back(entryWarning(z));
+            }
+            return tp;
         }
-        return tp;
     }
     const auto first = std::ranges::find_if_not(floors, noArea);
     toolpath::Toolpath tp = beginToolpath(ctx, "pocket2d", first->area.front().bounds().center());

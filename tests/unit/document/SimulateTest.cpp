@@ -121,7 +121,10 @@ TEST_CASE("simulate the block fixture: face, pocket and contour", "[document][si
         };
         add("facing", {}, Json::object());
         add("pocket2d", {faceAtHeight(doc, modelId, kHeight - kPocketDepth)},
-            Json{{"multiple_step_downs", true}}, testing::stepDown(5.0));
+            Json{{"multiple_step_downs", true},
+                 {"stock_to_leave_xy", 0.0},
+                 {"stock_to_leave_z", 0.0}},
+            testing::stepDown(5.0));
         add("contour2d", {faceAtHeight(doc, modelId, 0.0)}, Json{{"multiple_step_downs", true}},
             testing::stepDown(10.0));
     });
@@ -293,11 +296,18 @@ TEST_CASE("rest pocketing clears what a larger tool left", "[document][simulate]
         add("Face", "facing", face, {}, Json::object());
         // A ramp: the strip of the big tool's centres in the pocket has no room for a helix.
         add("Rough", "pocket2d", big, {floor},
-            Json{{"multiple_step_downs", true}, {"entry", "ramp"}}, testing::stepDown(5.0));
-        restId = add(
-            "Rest", "pocket2d", small, {floor},
-            Json{{"rest_machining", true}, {"rest_resolution", 0.2}, {"multiple_step_downs", true}},
+            Json{{"multiple_step_downs", true},
+                 {"entry", "ramp"},
+                 {"stock_to_leave_xy", 0.0},
+                 {"stock_to_leave_z", 0.0}},
             testing::stepDown(5.0));
+        restId = add("Rest", "pocket2d", small, {floor},
+                     Json{{"stock_to_leave_xy", 0.0},
+                          {"stock_to_leave_z", 0.0},
+                          {"rest_machining", true},
+                          {"rest_resolution", 0.2},
+                          {"multiple_step_downs", true}},
+                     testing::stepDown(5.0));
         add("Profile", "contour2d", face, {faceAtHeight(doc, modelId, 0.0)},
             Json{{"multiple_step_downs", true}}, testing::stepDown(10.0));
     });
@@ -376,7 +386,11 @@ TEST_CASE("rest flat finishing cuts only what a larger tool left on the floor",
         add("Face", "facing", face, {}, Json::object());
         // A ramp: the strip of the big tool's centres in the pocket has no room for a helix.
         add("Rough", "pocket2d", big, {floor},
-            Json{{"multiple_step_downs", true}, {"entry", "ramp"}}, testing::stepDown(5.0));
+            Json{{"multiple_step_downs", true},
+                 {"entry", "ramp"},
+                 {"stock_to_leave_xy", 0.0},
+                 {"stock_to_leave_z", 0.0}},
+            testing::stepDown(5.0));
         add("Flats", "flat3d", big, {}, Json::object());
         restId = add("Rest flats", "flat3d", small, {},
                      Json{{"rest_machining", true}, {"rest_resolution", 0.2}});
@@ -954,6 +968,7 @@ TEST_CASE("stock from an earlier setup carries what it cut", "[document][simulat
         pocket.toolId = tool.id;
         pocket.presetId = tool.presets.front().id;
         pocket.geometry = {faceAtHeight(doc, modelId, kHeight - kPocketDepth)};
+        pocket.parameters = Json{{"stock_to_leave_xy", 0.0}, {"stock_to_leave_z", 0.0}};
         pocket.presetOverrides = testing::stepDown(5.0);
         p.findSetup(first)->operations.push_back(pocket);
         // The second holds the part upside down, on the first setup's stock.
@@ -1595,7 +1610,11 @@ TEST_CASE("rest machining's stock goes on from the last unchanged operation (#19
         const ShapeRef floor = faceAtHeight(doc, modelId, kHeight - kPocketDepth);
         add("Face", "facing", face, {}, Json::object());
         add("Rough", "pocket2d", big, {floor},
-            Json{{"multiple_step_downs", true}, {"entry", "ramp"}}, testing::stepDown(5.0));
+            Json{{"multiple_step_downs", true},
+                 {"entry", "ramp"},
+                 {"stock_to_leave_xy", 0.0},
+                 {"stock_to_leave_z", 0.0}},
+            testing::stepDown(5.0));
         add("Profile", "contour2d", face, {faceAtHeight(doc, modelId, 0.0)},
             Json{{"multiple_step_downs", true}}, testing::stepDown(10.0));
         add("Rest", "pocket2d", small, {floor},
