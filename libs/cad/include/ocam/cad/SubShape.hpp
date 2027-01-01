@@ -109,6 +109,22 @@ bool isFloorFace(const Model& model, int faceIndex, const Vec3& axis);
 std::vector<std::vector<int>> wallFootEdges(const Model& model, const std::vector<int>& faceIndices,
                                             const Vec3& axis);
 
+/// Floor faces that touch (share an edge), as the one floor they are, and the walls that rise from
+/// it.
+struct FloorWalls {
+    std::vector<int> faces; ///< The floor's faces (1-based).
+    /// The edges (1-based) of its outline a wall rises from, joined where they meet: one list per
+    /// run, closed (a pocket's wall all round, a boss) or open.
+    std::vector<std::vector<int>> runs;
+    bool open = false; ///< Part of its outline has no wall: the floor ends there, or goes down.
+};
+/// The floors the flat faces `faceIndices` (isFloorFace) make, in the order of the first face of
+/// each. A wall rises from an edge where the next face goes up along `axis` from it: a wall, a
+/// draft or a fillet at its foot. A face of the floor's own height beside it is none, nor is
+/// anything around a face that faces down along `axis`.
+std::vector<FloorWalls> floorWalls(const Model& model, const std::vector<int>& faceIndices,
+                                   const Vec3& axis);
+
 /// The edges (1-based) of the outline containing edge `edgeIndex` on a cylindrical face about
 /// the axis through `axisPoint` along `axisDirection` (model coordinates; the axis within
 /// `tolerance` of the cylinder's): one click on a groove or a pad wrapped around a part gives

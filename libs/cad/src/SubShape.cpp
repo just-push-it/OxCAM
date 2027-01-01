@@ -17,6 +17,7 @@
 #include <BRep_Builder.hxx>
 #include <BRep_Tool.hxx>
 #include <GProp_GProps.hxx>
+#include <Geom2d_Curve.hxx>
 #include <NCollection_Array1.hxx>
 #include <NCollection_IndexedDataMap.hxx>
 #include <NCollection_List.hxx>
@@ -495,6 +496,202 @@ bool isFloorFace(const Model& model, int faceIndex, const Vec3& axis) {
     BRepAdaptor_Surface surf(TopoDS::Face(faces(faceIndex)), true);
     return surf.GetType() == GeomAbs_Plane &&
            directionsMatch(toVec(surf.Plane().Axis().Direction()), axis.normalized(), 1e-9);
+}
+
+std::vector<FloorWalls> floorWalls(const Model& model, const std::vector<int>& faceIndices,
+                                   const Vec3& axis) {
+    const ShapeIndexMap faces = mapOf(model, SubShapeType::Face);
+    const ShapeIndexMap edges = mapOf(model, SubShapeType::Edge);
+    NCollection_IndexedDataMap<TopoDS_Shape, NCollection_List<TopoDS_Shape>,
+                               TopTools_ShapeMapHasher>
+        edgeFaces;
+    TopExp::MapShapesAndAncestors(model.impl().shape, TopAbs_EDGE, TopAbs_FACE, edgeFaces);
+    const Vec3 up = axis.normalized();
+    for (const int f : faceIndices) {
+        if (!isFloorFace(model, f, axis)) {
+            throw Error(ErrorCode::InvalidArgument, "the face is not flat across the tool axis");
+        }
+    }
+    const auto facesUp = [&](int f) {
+        const TopoDS_Face& face = TopoDS::Face(faces(f));
+        gp_Pnt at;
+        gp_Vec du, dv;
+        BRepAdaptor_Surface(face, false).D1(0.0, 0.0, at, du, dv);
+        const gp_Vec normal = du.Crossed(dv);
+        const bool along = Vec3(normal.X(), normal.Y(), normal.Z()).dot(up) > 0.0;
+        return along != (face.Orientation() == TopAbs_REVERSED);
+    };
+    // The faces on an edge, each once.
+    const auto facesOn = [&](const TopoDS_Shape& edge) {
+        std::vector<int> out;
+        if (const int k = edgeFaces.FindIndex(edge); k > 0) {
+            for (const TopoDS_Shape& face : edgeFaces(k)) {
+                const int f = faces.FindIndex(face);
+                if (f > 0 && std::find(out.begin(), out.end(), f) == out.end()) {
+                    out.push_back(f);
+                }
+            }
+        }
+        return out;
+    };
+    // Whether `face` goes up from `edge`: the way into it there, square to the edge.
+    const auto rises = [&](const TopoDS_Edge& edge, int f) {
+        const TopoDS_Face& face = TopoDS::Face(faces(f));
+        for (TopExp_Explorer ex(face, TopAbs_EDGE); ex.More(); ex.Next()) {
+            if (!ex.Current().IsSame(edge)) {
+                continue;
+            }
+            const TopoDS_Edge own = TopoDS::Edge(ex.Current()); // as the face runs it
+            double t0 = 0.0, t1 = 0.0;
+            const occ::handle<Geom2d_Curve> pcurve = BRep_Tool::CurveOnSurface(own, face, t0, t1);
+            if (pcurve.IsNull()) {
+                continue;
+            }
+            const double t = t0 + 0.5 * (t1 - t0);
+            gp_Pnt at;
+            gp_Vec tangent;
+            BRepAdaptor_Curve(own).D1(t, at, tangent);
+            const gp_Pnt2d uv = pcurve->Value(t);
+            gp_Pnt on;
+            gp_Vec du, dv;
+            BRepAdaptor_Surface(face, false).D1(uv.X(), uv.Y(), on, du, dv);
+            const gp_Vec normal = du.Crossed(dv);
+            if (normal.Magnitude() < 1e-12 || tangent.Magnitude() < 1e-12) {
+                continue;
+            }
+            // Seen along the surface's own normal the face lies on the left of an edge as its wire
+            // runs in the face taken forward.
+            gp_Vec into = normal.Crossed(tangent);
+            const bool edgeBack = own.Orientation() == TopAbs_REVERSED;
+            const bool faceBack = face.Orientation() == TopAbs_REVERSED;
+            if (edgeBack != faceBack) {
+                into.Reverse();
+            }
+            const double slope = Vec3(into.X(), into.Y(), into.Z()).normalized().dot(up);
+            if (std::abs(slope) > 1e-3) {
+                return slope > 0.0;
+            }
+            // Level where it starts (a fillet): where it goes from there.
+            const double z = up.dot(Vec3(at.X(), at.Y(), at.Z()));
+            double low = z, high = z;
+            for (TopExp_Explorer all(face, TopAbs_EDGE); all.More(); all.Next()) {
+                const TopoDS_Edge& e = TopoDS::Edge(all.Current());
+                if (BRep_Tool::Degenerated(e)) {
+                    continue;
+                }
+                const BRepAdaptor_Curve curve(e);
+                for (int k = 0; k <= 8; ++k) {
+                    const gp_Pnt p =
+                        curve.Value(curve.FirstParameter() +
+                                    (curve.LastParameter() - curve.FirstParameter()) * k / 8.0);
+                    const double h = up.dot(Vec3(p.X(), p.Y(), p.Z()));
+                    low = std::min(low, h);
+                    high = std::max(high, h);
+                }
+            }
+            return high - z > 1e-4 && high - z > z - low;
+        }
+        return false;
+    };
+
+    std::vector<FloorWalls> out;
+    std::vector<char> taken(static_cast<std::size_t>(faces.Extent()) + 1, 0);
+    std::vector<char> picked(static_cast<std::size_t>(faces.Extent()) + 1, 0);
+    for (const int f : faceIndices) {
+        picked[static_cast<std::size_t>(f)] = 1;
+    }
+    for (const int first : faceIndices) {
+        if (taken[static_cast<std::size_t>(first)]) {
+            continue;
+        }
+        taken[static_cast<std::size_t>(first)] = 1;
+        const bool upward = facesUp(first);
+        FloorWalls floor;
+        floor.faces.push_back(first);
+        std::vector<TopoDS_Edge> outline;
+        for (std::size_t k = 0; k < floor.faces.size(); ++k) {
+            for (TopExp_Explorer ex(faces(floor.faces[k]), TopAbs_EDGE); ex.More(); ex.Next()) {
+                const TopoDS_Edge& edge = TopoDS::Edge(ex.Current());
+                if (BRep_Tool::Degenerated(edge)) {
+                    continue;
+                }
+                bool inside = false;
+                for (const int f : facesOn(edge)) {
+                    if (f == floor.faces[k] || !picked[static_cast<std::size_t>(f)] ||
+                        facesUp(f) != upward) {
+                        continue;
+                    }
+                    inside = true;
+                    if (!taken[static_cast<std::size_t>(f)]) {
+                        taken[static_cast<std::size_t>(f)] = 1;
+                        floor.faces.push_back(f);
+                    }
+                }
+                if (!inside) {
+                    outline.push_back(edge);
+                }
+            }
+        }
+        // The outline's edges with a wall, joined at a vertex only these two of the outline meet
+        // at.
+        std::vector<std::size_t> wall;
+        for (std::size_t i = 0; i < outline.size(); ++i) {
+            const std::vector<int> on = facesOn(outline[i]);
+            const bool rising = upward && std::any_of(on.begin(), on.end(), [&](int f) {
+                                    return std::find(floor.faces.begin(), floor.faces.end(), f) ==
+                                               floor.faces.end() &&
+                                           rises(outline[i], f);
+                                });
+            if (rising) {
+                wall.push_back(i);
+            } else {
+                floor.open = true;
+            }
+        }
+        const auto ends = [&](std::size_t i) {
+            TopoDS_Vertex v0, v1;
+            TopExp::Vertices(outline[i], v0, v1);
+            return std::array<TopoDS_Vertex, 2>{v0, v1};
+        };
+        const auto meetingAt = [&](const TopoDS_Vertex& v) {
+            int n = 0;
+            for (std::size_t i = 0; i < outline.size(); ++i) {
+                for (const TopoDS_Vertex& e : ends(i)) {
+                    n += e.IsSame(v) ? 1 : 0;
+                }
+            }
+            return n;
+        };
+        std::vector<char> done(wall.size(), 0);
+        for (std::size_t s = 0; s < wall.size(); ++s) {
+            if (done[s]) {
+                continue;
+            }
+            done[s] = 1;
+            std::vector<std::size_t> run{s};
+            for (std::size_t k = 0; k < run.size(); ++k) {
+                for (const TopoDS_Vertex& v : ends(wall[run[k]])) {
+                    if (meetingAt(v) != 2) {
+                        continue;
+                    }
+                    for (std::size_t j = 0; j < wall.size(); ++j) {
+                        const auto e = ends(wall[j]);
+                        if (!done[j] && (e[0].IsSame(v) || e[1].IsSame(v))) {
+                            done[j] = 1;
+                            run.push_back(j);
+                        }
+                    }
+                }
+            }
+            std::vector<int> indices;
+            for (const std::size_t k : run) {
+                indices.push_back(edges.FindIndex(outline[wall[k]]));
+            }
+            floor.runs.push_back(std::move(indices));
+        }
+        out.push_back(std::move(floor));
+    }
+    return out;
 }
 
 std::vector<std::vector<int>> wallFootEdges(const Model& model, const std::vector<int>& faceIndices,
