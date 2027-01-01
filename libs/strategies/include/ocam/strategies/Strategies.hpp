@@ -64,6 +64,12 @@ struct PocketParams {
     /// From one level of a pocket to the next, across at the height the next is entered from where
     /// the way is cut, instead of over the retract height.
     bool stayDown = false;
+    /// After a pocket's last level, back up over the `feet` of its walls in steps of this size,
+    /// each out to where the tool then reaches, up to their top [mm]; 0: no.
+    double fineStepDown = 0.0;
+    /// On a floor, also a pass where two are so far apart that a tool with a corner radius leaves a
+    /// ridge between them (wider apart than its flat and than the stepover).
+    bool clearRidges = false;
     /// Rest machining (DL-0013): the XY regions where material remains between a level `z` and
     /// the level above it (`zAbove`, +infinity for the first level). When set, each level clears
     /// only around remaining material; levels without any are skipped.
@@ -99,6 +105,7 @@ struct PocketFloor {
     struct Foot {
         double top = 0.0; ///< Its highest point.
         geom3d::Mesh mesh;
+        bool wall = false; ///< The drafted wall.
     };
     /// Its open sides (DL-0152), seen from above: the edges no wall rises from. The tool comes in
     /// and goes out there.

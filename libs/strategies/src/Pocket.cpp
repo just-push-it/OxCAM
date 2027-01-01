@@ -1029,16 +1029,25 @@ struct LevelsPlan {
     /// With open sides, or a radius or chamfer at the foot of the walls: each level has its own
     /// room, `allowed` and `tree` are the lowest level's.
     const detail::PocketRoom* room = nullptr;
+    Regions deeper; ///< Floors below the lowest level, cleared later.
+};
+
+/// Where the tool has been at a height: what stood over there is gone.
+struct ClearedAt {
+    double z = 0.0;
+    Regions centres;
 };
 
 /// Clears the levels of `plan`, one at each cutNext().
 class LevelsCutter {
 public:
     LevelsCutter(toolpath::Toolpath& tp, toolpath::PathBuilder& b, const LevelsPlan& plan,
-                 double retract, const PocketParams& p, const Context& ctx)
+                 double retract, const PocketParams& p, const Context& ctx,
+                 std::vector<ClearedAt>* cleared = nullptr)
         : tp_(tp), b_(b), plan_(plan), retract_(retract), p_(p), ctx_(ctx),
-          r_(ctx.tool.mill.diameter / 2.0), clip_{ctx.chordTolerance},
-          stepover_(p.stepoverRatio * 2.0 * r_), noise_(std::max(10.0 * ctx.chordTolerance, 0.01)),
+          cleared_(cleared ? cleared : &ownCleared_), r_(ctx.tool.mill.diameter / 2.0),
+          clip_{ctx.chordTolerance}, stepover_(p.stepoverRatio * 2.0 * r_),
+          noise_(std::max(10.0 * ctx.chordTolerance, 0.01)),
           // what a round tool can clear
           reachable_(geom2d::offset(plan.allowed, r_, clip_)),
           cutter_(b, p, ctx, plan.allowed, retract), firstMove_(tp.moves.size()) {
@@ -1051,6 +1060,43 @@ public:
 
     /// `another` pocket's levels were cut since this one's last: the tool is not over it.
     void cutNext(bool another = false) {
+        cutLevel(another);
+        if (finished() && fineSteps()) {
+            cutFineSteps();
+            b_.retractTo(retract_);
+        }
+    }
+
+    /// Once all the levels are cut.
+    LevelsCut finish() {
+        if (!notEntered_.empty()) {
+            // The loops cut lie on the piece's edge or inside it: at the floor, where the walls'
+            // feet make it narrower there than above.
+            const double floor = plan_.levels.back();
+            const auto cutIn = [&](const Region& piece) {
+                return std::any_of(tp_.moves.begin() + static_cast<std::ptrdiff_t>(firstMove_),
+                                   tp_.moves.end(), [&](const toolpath::Move& m) {
+                                       return m.feedClass == FeedClass::Cut &&
+                                              (!plan_.room || std::abs(m.end.z() - floor) < 1e-6) &&
+                                              piece.contains(m.end.head<2>(),
+                                                             4.0 * ctx_.chordTolerance);
+                                   });
+            };
+            done_.entryTooBig =
+                std::any_of(plan_.allowed.begin(), plan_.allowed.end(), [&](const Region& piece) {
+                    return !cutIn(piece) &&
+                           !geom2d::intersect(notEntered_, Regions{piece}, clip_).empty();
+                });
+        }
+        return done_;
+    }
+
+private:
+    bool fineSteps() const {
+        return p_.fineStepDown > 0.0 && plan_.room && std::isfinite(plan_.room->footTop());
+    }
+
+    void cutLevel(bool another) {
         using namespace detail;
         const double tol = ctx_.chordTolerance;
         const bool climb = p_.direction == CutDirection::Climb;
@@ -1106,6 +1152,9 @@ public:
             levelTree = &keptTree;
             levelTarget = geom2d::offset(keptAllowed, r_, clip_);
         }
+        if (fineSteps()) {
+            cleared_->push_back({z, *levelAllowed});
+        }
         cutter_.setAllowed(*levelAllowed);
         cutter_.setRoom(plan_.room ? &room : nullptr);
         LoopTree restTree;
@@ -1142,6 +1191,10 @@ public:
                                          p_.restMaterial ? &plungeForbidden : nullptr);
         if (!left.empty()) {
             notEntered_ = geom2d::unite(notEntered_, left, clip_);
+            if (fineSteps()) {
+                Regions& centres = cleared_->back().centres;
+                centres = geom2d::subtract(centres, geom2d::offset(left, r_, clip_), clip_);
+            }
         }
 
         // Residual clean-up. Loops of S = allowed ∩ (residual ⊕ R) with a stepover of at most R
@@ -1169,6 +1222,13 @@ public:
             cutter_.setKeepOut(left);
             cutter_.cut(cleanup, z, approachZ, false);
         }
+        if (p_.clearRidges && finished()) {
+            clearRidges(*levelAllowed, p_.restMaterial ? &levelTarget : nullptr, left,
+                        levelFirstMove, levelStart, z, approachZ);
+        }
+        if (finished() && fineSteps()) {
+            return; // on from here
+        }
         if (p_.stayDown && !finished()) {
             // Over what this level cleared, and where the way in goes down beside the stock.
             Regions beside;
@@ -1194,28 +1254,233 @@ public:
         b_.retractTo(retract_);
     }
 
-    /// Once all the levels are cut.
-    LevelsCut finish() {
-        if (!notEntered_.empty()) {
-            // The loops cut lie on the piece's edge or inside it.
-            const auto cutIn = [&](const Region& piece) {
-                return std::any_of(tp_.moves.begin() + static_cast<std::ptrdiff_t>(firstMove_),
-                                   tp_.moves.end(), [&](const toolpath::Move& m) {
-                                       return m.feedClass == FeedClass::Cut &&
-                                              piece.contains(m.end.head<2>(),
-                                                             4.0 * ctx_.chordTolerance);
-                                   });
-            };
-            done_.entryTooBig =
-                std::any_of(plan_.allowed.begin(), plan_.allowed.end(), [&](const Region& piece) {
-                    return !cutIn(piece) &&
-                           !geom2d::intersect(notEntered_, Regions{piece}, clip_).empty();
-                });
+    /// The passes two others are too far apart for (DL-0152): offsets a stepover apart leave the
+    /// last ones in the middle up to two apart, wider than the flat under a tool with a corner
+    /// radius. A gap no wider than the stepover is the user's. Nothing for a flat end mill, which
+    /// leaves no ridge, nor for a ball end mill, which leaves one beside every pass. `rest`: only
+    /// over this.
+    void clearRidges(const Regions& allowed, const Regions* rest, const Regions& left,
+                     std::size_t firstMove, const Vec3& start, double z, double approachZ) {
+        double flat = 0.0;
+        try {
+            flat = Cutter(ctx_.tool).flatRadius();
+        } catch (const Error&) {
+            return; // not known
         }
-        return done_;
+        const double covered = std::max(flat, 0.5 * stepover_);
+        if (flat < noise_ || covered >= r_ - 1e-9) {
+            return;
+        }
+        Regions target = geom2d::offset(allowed, covered, clip_);
+        if (rest) {
+            target = geom2d::intersect(target, *rest, clip_);
+        }
+        if (plan_.room && !p_.stockOutline.empty()) {
+            target = geom2d::intersect(target, p_.stockOutline, clip_);
+        }
+        target = geom2d::subtract(target, plan_.deeper, clip_);
+        for (int pass = 0; pass < 2; ++pass) {
+            const auto paths = detail::pathsAtDepth(tp_, firstMove, start, z, ctx_.chordTolerance);
+            Regions ridges = geom2d::subtract(target, geom2d::sweep(paths, covered, clip_), clip_);
+            ridges = geom2d::offset(geom2d::offset(ridges, -noise_, clip_), noise_, clip_);
+            std::erase_if(ridges, [](const Region& piece) { return piece.area() < 1e-3; });
+            if (ridges.empty()) {
+                return;
+            }
+            // Along the ridge; then all round what that did not reach.
+            const double reach = pass == 0 ? std::max(noise_, 0.1 * covered) : covered + noise_;
+            const Regions area = geom2d::subtract(
+                geom2d::intersect(allowed, geom2d::offset(ridges, reach, clip_), clip_), left,
+                clip_);
+            if (area.empty()) {
+                continue;
+            }
+            const LoopTree tree = buildLoopTree(area, std::min(stepover_, 0.9 * covered),
+                                                p_.direction == CutDirection::Climb,
+                                                ctx_.chordTolerance, ctx_.cancel);
+            cutter_.setKeepOut(left);
+            cutter_.cut(tree, z, approachZ, false);
+        }
     }
 
-private:
+    /// Back up over the radius or chamfer at the foot of the walls (DL-0152).
+    void cutFineSteps() {
+        const double last = plan_.levels.back();
+        const double top = std::min(plan_.room->footTop() + p_.stockToLeaveZ, plan_.topZ);
+        const Regions nearFoot =
+            geom2d::offset(plan_.room->footPlan(), r_ + p_.stockToLeaveXY + 2.0 * noise_, clip_);
+        for (int k = 1;; ++k) {
+            ctx_.cancel.throwIfCancelled();
+            const double z = last + k * p_.fineStepDown;
+            if (z < top - 1e-6) {
+                cutFineStep(z, nearFoot);
+                continue;
+            }
+            if (top > last + 1e-6 && top < plan_.topZ - 1e-6) {
+                cutFineStep(top, nearFoot);
+            }
+            return;
+        }
+    }
+
+    /// One step: from where the tool has been at this height or lower out to where it reaches, no
+    /// more than a stepover at a time. It goes down where it has been, in air.
+    void cutFineStep(double z, const Regions& nearFoot) {
+        const double tol = ctx_.chordTolerance;
+        const Regions allowed = plan_.room->at(z).centres;
+        if (allowed.empty()) {
+            return;
+        }
+        geom2d::Aabb2 box;
+        for (const Region& piece : allowed) {
+            box.extend(piece.bounds());
+        }
+        const auto overlap = [](const geom2d::Aabb2& a, const geom2d::Aabb2& b) {
+            return (a.min.array() <= b.max.array()).all() && (b.min.array() <= a.max.array()).all();
+        };
+        Regions cleared;
+        for (const ClearedAt& c : *cleared_) {
+            for (const Region& piece : c.centres) {
+                if (c.z <= z + 1e-9 && overlap(box, piece.bounds())) {
+                    cleared = geom2d::unite(cleared, {piece}, clip_);
+                }
+            }
+        }
+        cleared = geom2d::intersect(cleared, allowed, clip_);
+        // What is new, beside a foot and next to what is cut.
+        Regions wider;
+        for (const Region& piece :
+             geom2d::offset(geom2d::subtract(allowed, cleared, clip_), -noise_, clip_)) {
+            const Regions grown =
+                geom2d::intersect(geom2d::offset({piece}, 3.0 * noise_, clip_), allowed, clip_);
+            if (!geom2d::intersect(grown, nearFoot, clip_).empty() &&
+                !geom2d::intersect(grown, cleared, clip_).empty()) {
+                wider = geom2d::unite(wider, grown, clip_);
+            }
+        }
+        if (wider.empty()) {
+            return;
+        }
+        wider = geom2d::unite(wider, cleared, clip_);
+        Regions material;
+        if (p_.restMaterial) {
+            const double opening = std::max(noise_, p_.restOpening);
+            material = p_.restMaterial(z, std::numeric_limits<double>::infinity());
+            material = geom2d::offset(geom2d::offset(material, -opening, clip_), opening, clip_);
+            material = geom2d::offset(material, r_ + std::max(noise_, 0.2 * r_), clip_);
+        }
+        struct Ring {
+            Regions area;
+            std::vector<std::vector<Vec2>> passes;
+        };
+        std::vector<Ring> rings; // from the wall inwards
+        const Regions been = geom2d::offset(cleared, noise_, clip_);
+        for (int k = 0;; ++k) {
+            Ring ring;
+            ring.area =
+                k == 0 ? wider : geom2d::offset(wider, -k * std::min(stepover_, 0.9 * r_), clip_);
+            const auto add = [&](const Polyline& loop) {
+                std::vector<Vec2> points = loop.discretize(tol);
+                points.push_back(points.front());
+                ring.passes.push_back(std::move(points));
+            };
+            for (const Region& piece : ring.area) {
+                add(piece.outer);
+                std::for_each(piece.holes.begin(), piece.holes.end(), add);
+            }
+            ring.passes = geom2d::clipPaths(ring.passes, been, false, clip_);
+            if (p_.restMaterial) {
+                ring.passes = geom2d::clipPaths(ring.passes, material, true, clip_);
+            }
+            std::erase_if(ring.passes, [](const auto& pass) { return pass.size() < 2; });
+            if (ring.passes.empty()) {
+                break;
+            }
+            rings.push_back(std::move(ring));
+        }
+        while (!rings.empty()) {
+            Ring ring = std::move(rings.back());
+            rings.pop_back();
+            while (!ring.passes.empty()) {
+                ctx_.cancel.throwIfCancelled();
+                cutPass(takeNearest(ring.passes), z, cleared);
+            }
+            cleared = geom2d::unite(cleared, ring.area, clip_);
+            done_.any = true;
+        }
+        cleared_->push_back({z, std::move(cleared)});
+    }
+
+    /// The pass that starts nearest to the tool, turned to the cutting direction; a closed one
+    /// from its nearest point.
+    Polyline takeNearest(std::vector<std::vector<Vec2>>& passes) const {
+        const double tol = ctx_.chordTolerance;
+        const bool climb = p_.direction == CutDirection::Climb;
+        const Vec2 here = b_.position().head<2>();
+        const auto closed = [&](const std::vector<Vec2>& pass) {
+            return pass.size() > 3 && (pass.front() - pass.back()).norm() < 1e-9;
+        };
+        const auto distance = [&](const std::vector<Vec2>& pass) {
+            return closed(pass)
+                       ? geom2d::closestPoint(Polyline::fromPoints(pass, false), here).distance
+                       : ((climb ? pass.front() : pass.back()) - here).norm();
+        };
+        const auto next =
+            std::min_element(passes.begin(), passes.end(), [&](const auto& a, const auto& b) {
+                return distance(a) < distance(b);
+            });
+        std::vector<Vec2> points = std::move(*next);
+        passes.erase(next);
+        const bool loop = closed(points);
+        if (loop) {
+            points.pop_back();
+        }
+        Polyline out = geom2d::fitArcs(points, loop, 2.0 * tol);
+        if (!climb) {
+            out.reverse();
+        }
+        return loop ? geom2d::restartAtNearest(out, here) : out;
+    }
+
+    /// Follows `pass` at `z`, in to its start from the nearest place in `cleared`: across it from
+    /// where the tool is when that is near, else down into it from above.
+    void cutPass(const Polyline& pass, double z, const Regions& cleared) {
+        const double tol = ctx_.chordTolerance;
+        const Vec2 start = pass.vertices().front().p;
+        Vec2 from = start;
+        if (std::none_of(cleared.begin(), cleared.end(),
+                         [&](const Region& piece) { return piece.contains(start, tol); })) {
+            double best = std::numeric_limits<double>::infinity();
+            const auto look = [&](const Polyline& edge) {
+                const geom2d::ClosestPoint c = geom2d::closestPoint(edge, start);
+                if (c.distance < best) {
+                    best = c.distance;
+                    from = c.point;
+                }
+            };
+            for (const Region& piece : cleared) {
+                look(piece.outer);
+                std::for_each(piece.holes.begin(), piece.holes.end(), look);
+            }
+        }
+        const Vec3 here = b_.position();
+        if (here.z() <= z + 1e-9 && (here.head<2>() - from).norm() <= 4.0 * r_ &&
+            geom2d::segmentInside(geom2d::offset(cleared, 4.0 * tol, clip_), here.head<2>(), from,
+                                  tol)) {
+            b_.retractTo(z);
+            if ((here.head<2>() - from).norm() > tol) {
+                b_.feed(Vec3(from.x(), from.y(), z), FeedClass::Cut, ctx_.feeds.cut);
+            }
+        } else {
+            b_.rapidAbove(from, retract_, std::min(retract_, z + ctx_.heights.entry()));
+            b_.feed(Vec3(from.x(), from.y(), z), FeedClass::Plunge, ctx_.feeds.plunge);
+        }
+        if ((start - from).norm() > 1e-9) {
+            b_.feed(Vec3(start.x(), start.y(), z), FeedClass::Cut, ctx_.feeds.cut);
+        }
+        b_.follow(pass, z, FeedClass::Cut, ctx_.feeds.cut);
+    }
+
     /// How far round the tool's centre the level has to be cut for the tool to go over it at the
     /// entry gap. A tool with a corner radius leaves ridges between its passes: out to where its
     /// bottom is k gaps above the tip, what stands may be as high as it leaves it that far from a
@@ -1258,6 +1523,8 @@ private:
     double retract_;
     const PocketParams& p_;
     const Context& ctx_;
+    std::vector<ClearedAt> ownCleared_;
+    std::vector<ClearedAt>* cleared_; ///< With fine steps: of the pockets above this one too.
     double r_;
     geom2d::ClipOptions clip_;
     double stepover_;
@@ -1701,6 +1968,9 @@ private:
                           p_.direction == CutDirection::Climb, ctx_.chordTolerance, ctx_.cancel);
         plan->topZ = pocket.top.z;
         plan->aboveTop = pocket.top.restAbove;
+        for (const std::size_t k : job.deeper) {
+            plan->deeper.push_back(pieces_[k].area);
+        }
         job.plan = std::move(plan);
         return job;
     }
@@ -1726,7 +1996,8 @@ private:
             b_.emplace(tp_);
         }
         if (!job.cutter) {
-            job.cutter = std::make_unique<LevelsCutter>(tp_, *b_, *job.plan, retract_, p_, ctx_);
+            job.cutter =
+                std::make_unique<LevelsCutter>(tp_, *b_, *job.plan, retract_, p_, ctx_, &cleared_);
         }
         if (another) {
             b_->retractTo(retract_);
@@ -1769,6 +2040,7 @@ private:
     std::size_t total_ = 0;
     std::size_t donePieces_ = 0;
     bool cutAnything_ = false;
+    std::vector<ClearedAt> cleared_;
     std::vector<double> mouths_; ///< The floor of every pocket looked at.
     std::vector<double> uncutFloors_;
     std::vector<double> tooNarrow_;

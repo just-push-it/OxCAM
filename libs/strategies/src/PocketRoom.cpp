@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <limits>
 #include <numeric>
 
@@ -37,15 +38,14 @@ Vec2 turned(const Vec2& v, double angle) {
     return {c * v.x() - s * v.y(), s * v.x() + c * v.y()};
 }
 
-/// The part of a triangle above (`above`) or below `z`, seen from above; empty when that is none.
-std::vector<Vec2> clippedPlan(const std::array<Vec3, 3>& tri, double z, bool above) {
-    const double sign = above ? 1.0 : -1.0;
+/// The part of a triangle above `z`, seen from above; empty when that is none.
+std::vector<Vec2> clippedPlan(const std::array<Vec3, 3>& tri, double z) {
     std::vector<Vec2> out;
     for (std::size_t k = 0; k < 3; ++k) {
         const Vec3& a = tri[k];
         const Vec3& b = tri[(k + 1) % 3];
-        const double da = sign * (a.z() - z);
-        const double db = sign * (b.z() - z);
+        const double da = a.z() - z;
+        const double db = b.z() - z;
         if (da >= 0.0) {
             out.push_back(a.head<2>());
         }
@@ -77,6 +77,73 @@ Regions united(const std::vector<std::vector<Vec2>>& polygons, const geom2d::Cli
         return {};
     }
     return geom2d::offset(geom2d::offset(geom2d::unite(pieces, {}, clip), kSlack, clip), -kSlack,
+                          clip);
+}
+
+/// The part of a face that leans upwards below `z`, seen from above, hairline gaps closed: inside
+/// the edges only one of its triangles has (a curved face can have tens of thousands of them).
+Regions planBelow(const geom3d::Mesh& mesh, double z, const geom2d::ClipOptions& clip) {
+    // A corner of a clipped triangle: a vertex (twice), or the place on an edge where it is cut.
+    using Key = std::pair<std::uint32_t, std::uint32_t>;
+    std::map<Key, Vec2> places;
+    std::map<std::pair<Key, Key>, int> edges;
+    for (const auto& tri : mesh.triangles) {
+        std::vector<Key> corners;
+        for (std::size_t k = 0; k < 3; ++k) {
+            const auto i = static_cast<std::uint32_t>(tri[k]);
+            const auto j = static_cast<std::uint32_t>(tri[(k + 1) % 3]);
+            const Vec3& a = mesh.vertices[i];
+            const Vec3& b = mesh.vertices[j];
+            if (a.z() <= z) {
+                corners.push_back({i, i});
+                places.emplace(corners.back(), a.head<2>());
+            }
+            if ((a.z() < z && b.z() > z) || (a.z() > z && b.z() < z)) {
+                corners.push_back({std::min(i, j), std::max(i, j)});
+                places.emplace(corners.back(),
+                               (a + (b - a) * ((z - a.z()) / (b.z() - a.z()))).head<2>());
+            }
+        }
+        for (std::size_t k = 0; corners.size() >= 3 && k < corners.size(); ++k) {
+            const Key& from = corners[k];
+            const Key& to = corners[(k + 1) % corners.size()];
+            const auto back = edges.find({to, from});
+            if (back == edges.end()) {
+                ++edges[{from, to}];
+            } else if (--back->second == 0) {
+                edges.erase(back);
+            }
+        }
+    }
+    std::multimap<Key, Key> next;
+    for (const auto& [edge, count] : edges) {
+        for (int k = 0; k < count; ++k) {
+            next.emplace(edge.first, edge.second);
+        }
+    }
+    // As many edges end at a corner as start there, so every walk comes back.
+    Regions loops;
+    while (!next.empty()) {
+        const Key start = next.begin()->first;
+        Key at = start;
+        std::vector<Vec2> points;
+        do {
+            const auto step = next.find(at);
+            if (step == next.end()) {
+                break;
+            }
+            points.push_back(places.at(at));
+            at = step->second;
+            next.erase(step);
+        } while (at != start);
+        if (points.size() >= 3) {
+            loops.push_back({Polyline::fromPoints(points, true), {}});
+        }
+    }
+    if (loops.empty()) {
+        return {};
+    }
+    return geom2d::offset(geom2d::offset(geom2d::unite(loops, {}, clip), kSlack, clip), -kSlack,
                           clip);
 }
 
@@ -357,6 +424,7 @@ PocketRoom::PocketRoom(const std::vector<const PocketFloor*>& floors, const Regi
     : p_(p), ctx_(ctx), clip_{ctx.chordTolerance}, r_(ctx.tool.mill.diameter / 2.0),
       opening_(opening) {
     feetTop_ = -std::numeric_limits<double>::infinity();
+    footTop_ = feetTop_;
     for (const PocketFloor* floor : floors) {
         for (const std::vector<Vec2>& line : floor->open) {
             if (line.size() >= 2) {
@@ -366,6 +434,9 @@ PocketRoom::PocketRoom(const std::vector<const PocketFloor*>& floors, const Regi
         for (const PocketFloor::Foot& foot : floor->feet) {
             feet_.push_back(foot);
             feetTop_ = std::max(feetTop_, foot.top);
+            if (!foot.wall) {
+                footTop_ = std::max(footTop_, foot.top);
+            }
         }
     }
     // What the part has over a foot (a wall leaning in over it) stays out of reach.
@@ -391,10 +462,20 @@ PocketRoom::PocketRoom(const std::vector<const PocketFloor*>& floors, const Regi
         overhang_.push_back(opened(united(over, clip_), clip_));
     }
     if (!open_.empty()) {
-        // A tool centre can stand with its edge kBesideStock off the stock.
+        // The tool can be there with its edge kBesideStock off the stock.
         around_ = geom2d::offset(p_.stockOutline, 2.0 * r_ + p_.stockToLeaveXY + 2.0 * kBesideStock,
                                  clip_);
     }
+}
+
+Regions PocketRoom::footPlan() const {
+    Regions out;
+    for (const PocketFloor::Foot& foot : feet_) {
+        if (!foot.wall) {
+            out = geom2d::unite(out, planBelow(foot.mesh, foot.top, clip_), clip_);
+        }
+    }
+    return out;
 }
 
 const Regions& PocketRoom::partAbove(double z) const {
@@ -417,7 +498,7 @@ const Regions& PocketRoom::partAbove(double z) const {
             if (high <= z || low > from || p_.part->triangleNormal(t).z() < 1e-3) {
                 continue;
             }
-            pieces.push_back(clippedPlan(corners, z, true));
+            pieces.push_back(clippedPlan(corners, z));
         }
         out = united(pieces, clip_);
         if (next != partAbove_.end()) {
@@ -456,18 +537,16 @@ PocketRoom::Area PocketRoom::areaAt(double z, double floorZ) const {
     Area area;
     area.inside = opening_;
     for (std::size_t k = 0; k < feet_.size(); ++k) {
-        const geom3d::Mesh& mesh = feet_[k].mesh;
-        std::vector<std::vector<Vec2>> pieces;
-        for (const auto& tri : mesh.triangles) {
-            pieces.push_back(clippedPlan(
-                {mesh.vertices[tri[0]], mesh.vertices[tri[1]], mesh.vertices[tri[2]]}, z, false));
-        }
-        Regions plan = united(pieces, clip_);
+        // Thinned: the triangles leave thousands of notches along a curved face's edge, and each
+        // grows a round corner when the area is shrunk by the tool's radius (#491).
+        Regions plan =
+            geom2d::simplify(planBelow(feet_[k].mesh, z, clip_), 0.5 * ctx_.chordTolerance, clip_);
         if (!overhang_[k].empty()) {
             plan = geom2d::subtract(plan, overhang_[k], clip_);
         }
         if (!plan.empty()) {
-            area.inside = uniteAcrossSharedEdges(area.inside, plan, kSlack, clip_);
+            area.inside = geom2d::simplify(uniteAcrossSharedEdges(area.inside, plan, kSlack, clip_),
+                                           0.5 * ctx_.chordTolerance, clip_);
         }
     }
     area.all = area.inside;
@@ -484,7 +563,12 @@ PocketRoom::Area PocketRoom::areaAt(double z, double floorZ) const {
     return area;
 }
 
-LevelRoom PocketRoom::at(double z) const {
+const LevelRoom& PocketRoom::at(double z) const {
+    const auto found = levels_.find(z);
+    return found != levels_.end() ? found->second : levels_.emplace(z, roomAt(z)).first->second;
+}
+
+LevelRoom PocketRoom::roomAt(double z) const {
     const double floorZ = z - p_.stockToLeaveZ;
     // Rings of the tool's bottom: how far out each is, and how far above the tip. All of a flat
     // one, and of any over upright walls, is at the tip.

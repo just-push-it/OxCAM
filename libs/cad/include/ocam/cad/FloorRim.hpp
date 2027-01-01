@@ -17,9 +17,10 @@ struct FloorRim {
     /// the faces in `feet`.
     std::vector<int> open;
     /// Faces (1-based) that lean outwards at the foot of the floor's walls and get steeper on the
-    /// way up (a radius, a chamfer with the wall over it), and the drafted walls over those.
-    /// Upright walls and walls with draft right down to the floor are not among them.
+    /// way up: a radius, a chamfer with the wall over it. Upright walls and walls with draft right
+    /// down to the floor are not among them.
     std::vector<int> feet;
+    std::vector<int> walls; ///< The drafted walls over the `feet`.
 };
 
 /// The rim of the flat face `faceIndex` (1-based), which faces up along the Z of the frame

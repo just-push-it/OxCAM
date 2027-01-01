@@ -54,8 +54,15 @@ plunge feed, then in at the cutting feed. If something is in the way outside, su
 the **Entry** set. Select the steps inside the pocket too, or the side towards them counts as open.
 
 Walls with a radius or chamfer at the foot are cut up to the wall at every level, as far as the tool
-goes without cutting into the radius. A flat end mill leaves steps over the radius, one per level. A
-bull nose with a corner no larger than the radius follows it at the floor.
+goes without cutting into the radius. The last level stops short of the wall there, so it leaves a
+ledge as tall as the step down, or as the pocket with **Multiple step downs** off. **Fine step down**
+takes it off: after the last level the tool works back up the radius in steps of that size, each one
+closer to the wall, until it reaches the wall. Only small stairs stay in the radius. A bull nose with
+a corner no larger than the radius follows it at the floor and needs no steps.
+
+With a bull nose, the two passes in the middle of a pocket can end up further apart than the flat of
+the tool. OxCAM adds a pass there on the floor, so no ridge is left. A ball end mill leaves ridges
+between all its passes: bring them down with a smaller stepover.
 
 Select several floors to cut several pockets in one operation. Each is cut to its own floor. With
 **Order** at **By pocket** one pocket is finished before the next. **By level** cuts all of them at
@@ -83,6 +90,7 @@ Tilt 180°*. Plunge roughing refuses it the same way.
 | **Multiple step downs** | Off | Levels a **Step down** apart. |
 | **Order** | By pocket | Finish one pocket before the next, or cut every pocket level by level. |
 | **Stay down between levels** | Off | Go to the next level without retracting, where the way there is already cut. Shown with multiple step downs. |
+| **Fine step down** | 0 (none) | Size of the steps back up a radius or chamfer at the foot of the walls. |
 | **Entry** | Helix (circular) | Helix, ramp along the path, or plunge. |
 | **Ramp angle** | Preset's, else 2° | Angle of the helix or ramp. Shown with a helix or ramp entry. |
 | **Helix radius** | 0.8 × tool radius | Radius of the helical entry. Shown with a helix entry. |

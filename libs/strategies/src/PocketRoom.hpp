@@ -38,7 +38,12 @@ public:
     /// stock to leave at every height.
     bool plain() const { return open_.empty() && feet_.empty(); }
 
-    LevelRoom at(double z) const;
+    const LevelRoom& at(double z) const;
+
+    /// The top of the highest radius or chamfer at the foot of the walls (-infinity: none), and
+    /// all of them seen from above. Drafted walls over them are not among them.
+    double footTop() const { return footTop_; }
+    geom2d::Regions footPlan() const;
 
 private:
     /// Everything the tool may cut at `z`, seen from above, and how far that reaches in the pocket
@@ -47,6 +52,7 @@ private:
         geom2d::Regions inside;
         geom2d::Regions all;
     };
+    LevelRoom roomAt(double z) const;
     Area areaAt(double z, double floorZ) const;
     geom2d::Regions outside(const geom2d::Regions& inside) const;
     const geom2d::Regions& partAbove(double z) const;
@@ -60,8 +66,10 @@ private:
     std::vector<PocketFloor::Foot> feet_; ///< Their plan under an overhang taken off.
     std::vector<geom2d::Regions> overhang_;
     double feetTop_ = 0.0;
+    double footTop_ = 0.0;
     geom2d::Regions around_; ///< The stock, and the room for the tool beside it.
     mutable std::map<double, geom2d::Regions> partAbove_;
+    mutable std::map<double, LevelRoom> levels_;
 };
 
 /// The way in from beside the stock to `loop`: from a place in `room.air` to the point of the loop

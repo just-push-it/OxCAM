@@ -53,13 +53,13 @@ TEST_CASE("every strategy says what it is for, every parameter what it does",
             CHECK_FALSE(def.label.empty());
             // The machining boundary's containment and contact point show their labels alone
             // (#373), and so do turning's Stock and heights (#449)
-            // and a 2D pocket's order, stay down and smallest helix (#660).
+            // and a 2D pocket's order, stay down, fine step down and smallest helix (#660).
             const bool turning =
                 info.id.starts_with("turn_") &&
                 (def.key == "stock" || def.place == ocam::strategies::ParamPlace::Heights);
-            const bool pocket =
-                info.id == "pocket2d" &&
-                (def.key == "order" || def.key == "stay_down" || def.key == "min_helix_radius");
+            const bool pocket = info.id == "pocket2d" &&
+                                (def.key == "order" || def.key == "stay_down" ||
+                                 def.key == "fine_step_down" || def.key == "min_helix_radius");
             if (!turning && !pocket && def.key != ocam::strategies::kBoundaryToolKey &&
                 def.key != ocam::strategies::kBoundaryContactKey) {
                 CHECK_FALSE(def.help.empty());

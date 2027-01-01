@@ -405,6 +405,7 @@ std::vector<StrategyInfo> buildStrategies() {
           choice("order", "Order", {{"pocket", "By pocket"}, {"level", "By level"}}, "pocket"),
           when(flag("stay_down", "Stay down between levels", false),
                std::string(kMultipleStepDownsKey), {"on"}),
+          length("fine_step_down", "Fine step down", 0.0, 0.0, 1000.0),
           choice("entry", "Entry",
                  {{"helix", "Helix (circular)"}, {"ramp", "Ramp along path"}, {"plunge", "Plunge"}},
                  "helix", kEntry),
@@ -2016,6 +2017,8 @@ PocketParams pocketParams(const Json& values, const tooling::Tool& tool,
                            : r.info().find("min_helix_radius")->toolDefault(tool);
     p.order = r.choice("order") == "level" ? PocketOrder::ByLevel : PocketOrder::ByPocket;
     p.stayDown = r.flag("stay_down");
+    p.fineStepDown = r.number("fine_step_down");
+    p.clearRidges = true;
     p.direction =
         r.choice("direction") == "conventional" ? CutDirection::Conventional : CutDirection::Climb;
     return p;

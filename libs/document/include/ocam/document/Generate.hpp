@@ -373,7 +373,7 @@ HeightsArea heightsArea(const Document& doc, const Setup& setup, const Operation
 // 106: roughing a bore backs out along Z where its last pass ends inside the Clearance (#642,
 // DL-0020)
 // 108: a 2D pocket cuts out through its open sides and comes in there, and cuts up to walls with a
-// radius or chamfer at the foot (#660, DL-0152)
+// radius or chamfer at the foot; a bull nose leaves no ridge on its floor (#660, DL-0152)
 inline constexpr int kToolpathRevision = 108;
 
 /// The containment (strategies::kBoundaryToolKey) of an operation that machined outside its

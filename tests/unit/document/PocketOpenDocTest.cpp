@@ -286,6 +286,41 @@ TEST_CASE("a pocket with a radius or chamfer at its foot is cut up to the wall (
     CHECK(cut.over(kFootOpen.x0, -4, kFootOpen.x1, 0).first < kFootOpen.floor + 4.1);
 }
 
+TEST_CASE("fine step down leaves only small steps over a radius or chamfer at the foot (#660)",
+          "[document][generate][pocket_open][pocket_fine]") {
+    const double corner = GENERATE(0.0, 1.0, 4.0); // flat, bull nose, ball
+    const bool steps = GENERATE(false, true);      // one level at the full depth, or several
+    const double leave = GENERATE(0.0, 0.3);
+    CAPTURE(corner, steps, leave);
+    Fixture f(corner == 0.0   ? tooling::makeFlatEndMill(1, 8.0, 30.0, 70.0)
+              : corner == 4.0 ? tooling::makeBallEndMill(1, 8.0, 30.0, 70.0)
+                              : tooling::makeBullNoseEndMill(1, 8.0, corner, 30.0, 70.0));
+    f.edit([&](Operation& op) {
+        op.parameters["multiple_step_downs"] = steps;
+        op.parameters["fine_step_down"] = 0.5;
+        op.parameters["stock_to_leave_xy"] = leave;
+        op.parameters["stock_to_leave_z"] = leave;
+        op.presetOverrides = testing::stepDown(4.0);
+    });
+    f.pick({kFoot.floor, kFootOpen.floor, kChamfer.floor});
+    const Fixture::Cut cut = f.cut(); // without a gouge
+    for (const Box& b : {kFoot, kFootOpen, kChamfer}) {
+        INFO("floor at " << b.floor);
+        const double y = 0.5 * (b.y0 + b.y1);
+        const double foot = b.floor == kChamfer.floor ? kChamferWidth : kFootRadius;
+        for (double in = leave + 0.3; in < foot; in += 0.4) {
+            const double away = foot - in + leave; // the foot, moved out by the stock to leave
+            const double part = away >= foot ? foot
+                                : b.floor == kChamfer.floor
+                                    ? away
+                                    : foot - std::sqrt(foot * foot - away * away);
+            CAPTURE(in);
+            CHECK(cut.topAt(b.x0 + in, y) <
+                  b.floor + leave + part + 0.55 + (corner > 0.0 ? 1.5 : 0.0));
+        }
+    }
+}
+
 TEST_CASE("the last level over a foot with a flat end mill stops where the foot starts (#660)",
           "[document][generate][pocket_open]") {
     Fixture f;

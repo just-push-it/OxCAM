@@ -14,7 +14,7 @@ A 2D pocket took the picked floor's outline as a wall all round and at every hei
 - a channel or a pocket that runs out of the part kept rounded corners at its opening, left the
   stock beyond it, and was entered by a helix in the middle of the stock;
 - a pocket with a radius or a chamfer at the foot of its walls was cut only inside the flat part of
-  its floor, so a strip as wide as the radius stood along the walls from top to bottom.
+  its floor, so a strip as wide as the radius stayed along the walls from top to bottom.
 
 ![Open pockets](../images/dl0152-open-sides.png)
 
@@ -39,14 +39,14 @@ it does not rise there (`cad::floorRim`). So:
 ### How far past the edge
 
 - **Out to the stock's edge**, wherever that is, at the level's height: the tool's centre goes 0.1 x
-  the tool's diameter past it, so nothing stands across the opening, stock outside the part included.
+  the tool's diameter past it, so nothing is left across the opening, stock outside the part included.
 - **As wide as the opening and no wider.** With one open side the way out is straight, in the mean
   direction of the walls beside it (square to the opening where those two are more than 60 degrees
   apart). With a corner or three sides open, each end goes out square to its own edge.
 - **Walls that lean apart** are followed a little past the edge, only as far as it takes for the
   tool to cut their last point; the rest goes straight out. No rounded corner is left at the edge and
   the cut is not widened with the walls.
-- **The rest of the part is kept clear of.** What stands above the level in the way out is taken off
+- **The rest of the part is kept clear of.** What the part has above the level in the way out is taken off
   it with the radial stock to leave, and so are the areas Collisions avoids (DL-0034). A piece of the
   way out that can then no longer be reached from the pocket is dropped.
 - A ledge narrower than the tool is cut, with the tool's centre beside the part.
@@ -72,10 +72,53 @@ height, the axial stock to leave added.
 - Above the foot every tool cuts up to the wall.
 - **A flat end mill** has one ring, at its tip. It stops where the radius is at the level's height:
   levels through the foot leave steps on it, and at the floor it stops where the radius starts, as it
-  did. With one level for the whole depth nothing changes, since that level is at the floor.
+  did. With one level for the whole depth nothing changes, since that level is at the floor. Fine
+  step down takes off the ledge that is left.
 - **A bull nose whose corner is no larger than the radius** cuts up to the radius at the floor too.
 - A wall without a foot is as the floor's outline has it, drafted walls with a sharp edge at the
   floor included. Those pockets cut as they did, move for move.
+
+### Fine step down
+
+The last level stays off the wall by what the foot takes at the floor, and leaves a ledge as tall as
+the step down (the whole pocket with one level). With a Fine step down the tool then goes back up, a
+step at a time, to the top of the foot; the last step is there if the size does not come out even.
+
+- At each step the area the tool may use is worked out as for a level. Only what no lower or equal
+  height has reached is cut, and only beside a foot: a pocket without one cuts the same whatever is
+  set. Steps that reach nothing new are left out, so a tool whose corner reaches the wall lower down
+  stops there.
+- Where a step reaches further than a stepover, it goes out in several passes, the nearest to the
+  cut first.
+- From one step to the next the tool rises where it is and feeds over. Where the next start is not
+  near, it goes down in what is already cut, at the plunge feed. It never goes down into stock.
+- Under a drafted wall the steps end at the top of the radius, not at the top of the wall.
+
+**Load.** Each step cuts with the tool's side, as tall as the ledge that is left above it. Cut area in
+mm2 along the longest passes of a 10 mm tool at a 4 mm stepover, 10 mm deep:
+
+| | Ordinary pass | 1st step up | 2nd | 3rd |
+|---|---|---|---|---|
+| 3 mm radius, 0.5 mm steps, flat, one level | 47 | 19 | 7 | 4 |
+| 3 mm radius, 0.5 mm steps, flat, 3.3 mm levels | 16 | 6 | 2 | 1 |
+| 6 mm radius, 1 mm steps, flat, one level | 48 | 36 | 10 | 7 |
+| 6 mm radius, 1 mm steps, 1 mm corner, one level | 48 | 32 | 10 | 5 |
+
+So the way up is lighter than the way down. The first step is the heaviest, and the larger the steps
+and the radius the nearer it comes to an ordinary pass; it is never wider than one.
+
+### Ridges with a bull nose
+
+Passes a stepover apart leave the last two up to two stepovers apart in the middle. The clean-up
+looked for what the full diameter misses, so a gap wider than the flat under the tool kept a ridge:
+0.2 mm with a 16 mm tool with a 3 mm corner at 6.4 mm, its middle passes 12.4 mm apart over a 10 mm
+flat. On a pocket's floor it now also looks for what the flat misses, and adds a pass there.
+
+- Only on the floor: the next level takes off what one above it leaves.
+- Where the stepover itself is wider than the flat, only gaps wider than the stepover count. The
+  ridges between ordinary passes are the stepover's the user chose.
+- A flat end mill has no such ridge and cuts as before. A ball end mill has no flat, leaves a ridge
+  beside every pass, and gets no pass.
 
 ### Order
 
@@ -120,15 +163,18 @@ None.
 - `tests/unit/strategies/PocketOpenTest.cpp`: the swept area at the floor against the opening out to
   the stock's edge, nothing beside it, no feed down into the stock, the feeds used; walls that lean
   apart, a jaw over half and over all of the opening, a part beside it, rest machining, both orders,
-  the helix, staying down, and a closed pocket move for move.
+  the helix, staying down, and a closed pocket move for move; where each fine step reaches, and that it
+  changes nothing without a foot; the floor against the flat of a bull nose, and flat and ball end
+  mills move for move.
 - `tests/unit/document/PocketOpenDocTest.cpp` simulates the fixture `open_pockets.step` (corner,
   channel, island, step open on three sides, two depths; radius and chamfer feet with a flat, bull
-  nose and ball end mill) against the part, with the stock level with it and 2 mm over it, and opens
+  nose and ball end mill, with and without fine steps) against the part, with the stock level with it and 2 mm over it, and opens
   earlier projects.
 
 ## Known limitations
 
-- A flat end mill leaves steps over a radius at the foot, one per level.
+- Without a Fine step down the last level leaves a ledge over a radius at the foot.
+- With a ball end mill the middle passes can still be up to two stepovers apart.
 - Stock outside the part is cut out to its edge across the whole opening, however far that is.
 - With Collisions set to stop, a jaw in the way out now stops an operation that kept inside the part
   before.

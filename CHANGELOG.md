@@ -10,17 +10,21 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 - **2D pocket cuts out through the open sides of a pocket** (#660). A channel, a step or a pocket at a
   corner is cut straight out to the edge of the stock, so the walls no longer end in rounded corners and
-  nothing is left standing across the opening. The tool comes in there too: down beside the stock at the
+  nothing is left across the opening. The tool comes in there too: down beside the stock at the
   plunge feed, then in at the cutting feed, with no helix. Closed pockets keep the Entry set
 - **2D pocket cuts up to walls with a radius or chamfer at the foot** (#660). Every level used to stop
-  where the radius starts, which left a strip along the whole height of the wall. A flat end mill leaves
-  steps over the radius itself, and a bull nose that fits the radius follows it. Closed pockets with
+  where the radius starts, which left a strip along the whole height of the wall. Closed pockets with
   sharp-footed walls cut as before
+- **2D pocket leaves no ridge in the middle with a bull nose** (#660). Where two passes end up further
+  apart than the flat of the tool, it adds one between them on the floor. Flat end mills cut as before
 - **New 2D pockets leave 0.3 mm on the walls and the floor** (#660), since they are for roughing. Saved
   projects keep what they had, including 0 where nothing was entered
 
 ### Added
 
+- **Fine step down in a 2D pocket** (#660), off by default: after the last step down the tool works back
+  up a radius or chamfer at the foot of the wall in small steps, each one closer to the wall, so only
+  small stairs stay in the radius
 - **Order in a 2D pocket: By pocket or By level** (#660). By pocket finishes one pocket before the next.
   By level cuts all of them at one height before going lower. New operations are By pocket, and saved ones
   keep the order they had

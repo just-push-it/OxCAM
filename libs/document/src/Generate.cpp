@@ -391,11 +391,13 @@ bool addRims(std::vector<strategies::PocketFloor>& floors, const Document& doc, 
                 floors[k].open.push_back(std::move(line));
             }
         }
-        for (const int face : rim.feet) {
-            geom3d::Mesh mesh = cad::tessellateFaces(model, {face}, {tol, 0.1});
-            mesh.transform(toWcs);
-            const double top = mesh.bounds().max.z();
-            floors[k].feet.push_back({top, std::move(mesh)});
+        for (const bool wall : {false, true}) {
+            for (const int face : wall ? rim.walls : rim.feet) {
+                geom3d::Mesh mesh = cad::tessellateFaces(model, {face}, {tol, 0.1});
+                mesh.transform(toWcs);
+                const double top = mesh.bounds().max.z();
+                floors[k].feet.push_back({top, std::move(mesh), wall});
+            }
         }
         any = any || !floors[k].open.empty() || !floors[k].feet.empty();
     }

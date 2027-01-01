@@ -82,7 +82,9 @@ public:
         }
         // The feet's own ends, where the next face goes down from them: an edge up their side, not
         // the one along their top.
-        for (const int f : out_.feet) {
+        std::vector<int> leaning = out_.feet;
+        leaning.insert(leaning.end(), out_.walls.begin(), out_.walls.end());
+        for (const int f : leaning) {
             const Extent faceZ = extentOf(f);
             for (TopExp_Explorer ex(face(f), TopAbs_EDGE); ex.More(); ex.Next()) {
                 const TopoDS_Edge& edge = TopoDS::Edge(ex.Current());
@@ -273,7 +275,7 @@ private:
             if (!foot) {
                 continue;
             }
-            take(g);
+            take(g, out_.feet);
             // The wall over it, which can be several faces one over the other.
             std::vector<int> under{g};
             while (!under.empty()) {
@@ -284,7 +286,7 @@ private:
                     for (const int h : across(edge, u)) {
                         if (!seen_[static_cast<std::size_t>(h)] && isWallOver(edge, u, h)) {
                             seen_[static_cast<std::size_t>(h)] = 1;
-                            take(h);
+                            take(h, out_.walls);
                             under.push_back(h);
                         }
                     }
@@ -307,9 +309,9 @@ private:
                high <= low + kSteeper && high > -1e-4;
     }
 
-    void take(int f) {
+    void take(int f, std::vector<int>& as) {
         in_[static_cast<std::size_t>(f)] = 1;
-        out_.feet.push_back(f);
+        as.push_back(f);
     }
 
     void addOpen(const TopoDS_Edge& edge) {
@@ -328,7 +330,7 @@ private:
     int floor_ = 0;
     double floorZ_ = 0.0;
     std::vector<char> seen_; ///< Per face: looked at.
-    std::vector<char> in_;   ///< Per face: the floor or one of the feet.
+    std::vector<char> in_;   ///< Per face: the floor, one of the feet or a wall over one.
     FloorRim out_;
 };
 
