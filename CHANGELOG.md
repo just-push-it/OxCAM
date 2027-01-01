@@ -225,6 +225,10 @@ the GitHub release takes its notes from it, so every release needs its section b
   so a lead-in that would gouge on the machine still shows as a gouge. The toolpath and the G-code
   are the same. Rest machining after such a contour, and a later setup's stock, start from the
   correct stock, so their toolpaths can change
+- **Fixed: on a lathe part, the deepest gouge could show far too small** (#652). Where a cut took the corner
+  off a shoulder, **Gouges** said 0.020 mm for a cut 0.28 mm deep. **Stock left** had the same fault: a groove
+  still full of stock showed as 0.020 mm thick. Both are now measured everywhere in the cut or the stock left,
+  not only at its corners. The volumes and the marks were right, and toolpaths are the same
 
 ### 2D contour
 

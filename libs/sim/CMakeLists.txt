@@ -12,6 +12,7 @@ ocam_add_library(sim
         src/LatheMachine.cpp
         src/FixtureCheck.cpp
         src/MachineCheck.cpp
+        src/ProfileDepth.cpp
         src/Rest.cpp
         src/Simulate.cpp
         src/StockCodec.cpp
