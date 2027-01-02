@@ -312,6 +312,11 @@
 //                                   computed in the background without a click, operation by
 //                                   operation; selecting an operation does not restart it, and
 //                                   once complete the last one's stock shows at once (#240)
+//   --geometry-rows-test            with --smoke-test of the sample project: the rows selected in
+//                                   an operation's geometry list stay highlighted in the view
+//                                   after the click (#665) (GeometryRowsCheck). With
+//                                   --screenshot-window <png>, saves the window with a row
+//                                   clicked instead of checking
 //   --pick-exit-test                with --smoke-test of the sample project: leaving the Geometry
 //                                   tab or clicking the tree ends geometry picking as Done does;
 //                                   a click outside the view clears its selection (#275)
@@ -513,6 +518,7 @@
 #include "Focus.hpp"
 #include "FormulaFieldsCheck.hpp"
 #include "FormulaPlacesCheck.hpp"
+#include "GeometryRowsCheck.hpp"
 #include "HelpMenuCheck.hpp"
 #include "HolderEditorCheck.hpp"
 #include "HolderImportDialog.hpp"
@@ -8146,6 +8152,12 @@ int main(int argc, char** argv) {
                        "in the background without a click, operation by operation, and the last "
                        "operation's shows at once once complete (#240)."));
     parser.addOption(inProcessBackgroundTestOption);
+    const QCommandLineOption geometryRowsTestOption(
+        QStringLiteral("geometry-rows-test"),
+        QStringLiteral("With --smoke-test of the sample project: the rows selected in an "
+                       "operation's geometry list stay highlighted in the view after the click "
+                       "(#665)."));
+    parser.addOption(geometryRowsTestOption);
     const QCommandLineOption pickExitTestOption(
         QStringLiteral("pick-exit-test"),
         QStringLiteral("With --smoke-test of the sample project: leaving the Geometry tab or "
@@ -11079,6 +11091,12 @@ int main(int argc, char** argv) {
                 }
                 if (parser.isSet(inProcessBackgroundTestOption)) {
                     QApplication::exit(ocam::gui::checkInProcessBackground(window));
+                    return;
+                }
+                if (parser.isSet(geometryRowsTestOption)) {
+                    QApplication::exit(ocam::gui::checkGeometryRows(
+                        window, parser.isSet(screenshotWindow) ? parser.value(screenshotWindow)
+                                                               : QString()));
                     return;
                 }
                 if (parser.isSet(pickExitTestOption)) {

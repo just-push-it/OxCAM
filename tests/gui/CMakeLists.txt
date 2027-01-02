@@ -53,6 +53,8 @@ ocam_add_executable(oxcam-gui-test
         OrbitCheck.hpp
         ViewResizeCheck.cpp
         ViewResizeCheck.hpp
+        GeometryRowsCheck.cpp
+        GeometryRowsCheck.hpp
         PickExitCheck.cpp
         PickExitCheck.hpp
         PickWaitsCheck.cpp
@@ -1824,6 +1826,13 @@ add_test(NAME gui.pick_exit
             --smoke-test ${OCAM_FIXTURE_DIR}/sample_project.ocam --pick-exit-test)
 set_tests_properties(gui.pick_exit PROPERTIES LABELS gui TIMEOUT 120
     PASS_REGULAR_EXPRESSION "pick exit: ok")
+# The rows selected in an operation's geometry list stay highlighted in the view after the click
+# (#665). What the checks do is in GeometryRowsCheck.cpp.
+add_test(NAME gui.geometry_rows
+    COMMAND oxcam-gui-test --settings-dir ${PROJECT_BINARY_DIR}/test-settings --quiet-windows
+            --smoke-test ${OCAM_FIXTURE_DIR}/sample_project.ocam --geometry-rows-test)
+set_tests_properties(gui.geometry_rows PROPERTIES LABELS gui TIMEOUT 120
+    PASS_REGULAR_EXPRESSION "geometry rows: ok")
 # A pick button waits for a new pick in the view (#437): with a face selected, an inspection
 # feature's Pick, a height's Pick and Geometry Select clear the view's selection and fill in
 # nothing until the face is clicked. What the checks do is in PickWaitsCheck.cpp.

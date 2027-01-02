@@ -35,6 +35,7 @@ class QFormLayout;
 class QVBoxLayout;
 class QPushButton;
 class QLabel;
+class QListWidget;
 class QTabWidget;
 class QTableWidget;
 
@@ -88,6 +89,11 @@ public:
 
     /// Stops picking an operation's geometry (an open contour being picked is finished).
     void stopGeometryPick();
+    /// A click on `target` keeps the geometry list's rows selected: one in the list, or in the
+    /// settings of one of its contours.
+    bool keepsGeometryRows(const QWidget* target) const;
+    /// Unselects the rows of the geometry list shown, which takes their highlight off the view.
+    void clearGeometryRows();
     /// After a tool is chosen for the operation shown (#182): a hole operation (its Geometry tab
     /// picks holes) with no holes yet shows its Geometry tab and starts picking them, as its
     /// Select button does. Nothing for another operation, or one that has holes.
@@ -156,8 +162,9 @@ signals:
     /// A pick in the view started (`on`) or ended (done, cancelled or another item selected):
     /// picking() or pickTakesStock() changed. The view shows the part while it waits (#150).
     void pickingChanged(bool on);
-    /// Show these faces and edges selected in the view (none: nothing selected).
-    void highlightShapes(const std::vector<document::ShapeRef>& shapes);
+    /// Nothing is to be selected in the view: a pick starts, or rows of the geometry list are
+    /// highlighted there.
+    void viewSelectionDropped();
     /// Show these faces and edges in the view as what the operation shown holds (its geometry
     /// list), in their own colour, apart from the selection.
     void markShapes(const std::vector<document::ShapeRef>& shapes);
@@ -213,7 +220,8 @@ signals:
     /// no pick waits; empty otherwise.
     void heightPlanesShown(const std::vector<ocam::view::HeightPlane>& planes);
     /// Draw these faces and edges in the view in the selection colour without selecting them
-    /// (a height's picked feature, #195); none removes them.
+    /// (a height's picked feature, #195, or the rows selected in the geometry list, #665); none
+    /// removes them.
     void featureHighlighted(const std::vector<ocam::document::ShapeRef>& shapes);
     /// The inspection measurement being edited, to draw in the view as a dimension (#438):
     /// while the inspection page shows it; empty otherwise.
@@ -456,6 +464,12 @@ private:
     /// The feature a chip highlights now (hovered or pinned), as the view was told.
     std::vector<document::ShapeRef> chipHighlight_;
     void setChipHighlight(const std::vector<document::ShapeRef>& shapes);
+    QPointer<QListWidget> geometryList_; ///< The geometry list of the page shown, if it has one.
+    /// The faces and edges of the rows selected in it, highlighted in the view while they are
+    /// (#665): the page built again for the same operation selects those rows again.
+    std::vector<document::ShapeRef> geometryRows_;
+    void setGeometryRows(const std::vector<document::ShapeRef>& shapes);
+    void showHighlights(); ///< Tells the view what to highlight: the chip's and the rows'.
     /// The measurement the inspection page draws in the view, as the view was told.
     std::vector<view::Dimension> dimensions_;
     void setDimensions(const std::vector<view::Dimension>& dimensions);

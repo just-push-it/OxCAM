@@ -31,6 +31,12 @@ the GitHub release takes its notes from it, so every release needs its section b
 - **Pocket walls with a radius at the foot are cut from inside** (#661). A 2D contour cut a trench round the
   outside of the pocket
 
+### Fixes
+
+- **A row selected on an operation's Geometry tab stays highlighted on the model** (#665). Its edges or
+  faces lit up only while the mouse button was down. They now stay lit while the row is selected, several
+  rows included, until you click elsewhere or open another tab or operation
+
 ## 0.6.0
 
 ### Toolpath Changes
