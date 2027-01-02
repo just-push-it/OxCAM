@@ -124,7 +124,7 @@ The Geometry tab lists what the operation cuts: faces, edges, contours or holes,
 the operation. Click **Select**, then click faces or edges in the 3D view to add them or take
 them out; **Done** or ++esc++ finishes. Leaving the Geometry tab, or clicking outside the 3D
 view, finishes it too and keeps what you picked. **Remove** takes out the rows selected in the
-list, **Clear** all of them. Clicking a row shows its geometry in the view.
+list, **Clear** all of them. The view highlights the geometry of the rows selected.
 
 What a click takes depends on the operation:
 

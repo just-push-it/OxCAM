@@ -68,6 +68,6 @@ traces, pockets and 3D roughing still fit their lines within the tolerance.
 - The cut itself is not checked against the rest of the part when edges or walls are picked: around a wall
   nearer to another one than the tool is wide, or with radial passes that reach another wall, it still cuts
   that wall.
-- Bottom is one height for everything picked, so a shallower floor picked with a deeper one is cut to the
-  deeper. The leads there do not add to it: they are made smaller or left out, with the warning.
+- Bottom was one height for everything picked; since DL-0153 each outline has its own where Bottom is on
+  the selected geometry.
 - The path drawn before generating shows the cutter at the usual start, also where the leads move it.

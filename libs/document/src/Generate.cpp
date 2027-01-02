@@ -241,6 +241,9 @@ const cad::Model& requireModel(const Document& doc, const Uuid& modelId) {
 /// Faces nearer in height than this lie at the same height [mm].
 constexpr double kSameHeight = 1e-6;
 
+/// Outlines of a 2D contour nearer in height than this are cut to one bottom, the lower [mm].
+constexpr double kSameBottom = 1e-3;
+
 /// Planar faces referenced by the operation, as one region set at one height in the WCS. For a
 /// pocket's floor (`floor`) the holes going down from it are cleared over, not kept out of.
 cad::FaceOutline selectedFaces(const Document& doc, const Setup& setup, const Operation& op,
@@ -1057,6 +1060,109 @@ ContourSelection floorWallContours(const Document& doc, const Setup& setup, cons
     return out;
 }
 
+/// Which side of a path on the part is air at the middle of its longest segment (`pts`, a
+/// closed loop's points or an open path's, in the WCS): +1 its left, -1 its right, 0 when that
+/// cannot be told. Points 0.05 mm to either side are tested against the part's solid, just below
+/// its height first (a top edge: the part under one side), then just above (a floor's edge: a
+/// wall rising on one side).
+int airSide(const cad::Model& model, const Transform3& toWcs, const std::vector<Vec2>& pts,
+            bool closed, double z) {
+    const std::size_t segments = closed ? pts.size() : pts.size() - 1;
+    std::size_t longest = 0;
+    for (std::size_t k = 0; k < segments; ++k) {
+        if ((pts[(k + 1) % pts.size()] - pts[k]).norm() >
+            (pts[(longest + 1) % pts.size()] - pts[longest]).norm()) {
+            longest = k;
+        }
+    }
+    const Vec2 a = pts[longest];
+    const Vec2 b = pts[(longest + 1) % pts.size()];
+    const Vec2 mid = 0.5 * (a + b);
+    const Vec2 t = (b - a).normalized();
+    const Vec2 left(-t.y(), t.x());
+    const Transform3 toModel = toWcs.inverse();
+    constexpr double step = 0.05; // across the path and in height
+    const auto solid = [&](const Vec2& xy, double h) {
+        return cad::containsPoint(model, toModel * Vec3(xy.x(), xy.y(), h));
+    };
+    for (const double dz : {-step, step}) {
+        const bool onLeft = solid(mid + step * left, z + dz);
+        const bool onRight = solid(mid - step * left, z + dz);
+        if (onLeft != onRight) {
+            return onLeft ? -1 : 1;
+        }
+    }
+    return 0;
+}
+
+/// The side a closed loop on the part opens to: where the part is not. Default when that cannot be
+/// told.
+GeometrySide closedLoopSide(const cad::Model& model, const Transform3& toWcs, geom2d::Polyline loop,
+                            double z) {
+    constexpr double tol = 0.01;
+    // Counter-clockwise: its inside on the left.
+    if (loop.signedArea() < 0.0) {
+        loop.reverse();
+    }
+    const std::vector<Vec2> pts = loop.discretize(tol);
+    if (pts.size() < 3) {
+        return GeometrySide::Default;
+    }
+    const int air = airSide(model, toWcs, pts, true, z);
+    return air < 0 ? GeometrySide::Outside : air > 0 ? GeometrySide::Inside : GeometrySide::Default;
+}
+
+/// Whether the operation's Bottom is each picked outline's own height and the offset. Any other
+/// Bottom is one height the user set, for all of them (ADR-0013).
+bool hasOwnBottoms(const Operation& op) {
+    return effectiveHeights(op).bottom.from == HeightRef::Geometry;
+}
+
+/// Whether an outermost loop of one lies inside the area of the other, clear of its edges: each is
+/// then an outline of its own, and uniting them would lose the inner one (#661).
+bool nested(const geom2d::Regions& a, const geom2d::Regions& b, double tol) {
+    const auto inside = [&](const geom2d::Polyline& loop, const geom2d::Region& region) {
+        const std::vector<Vec2> pts = loop.discretize(tol);
+        const auto clearOf = [&](const geom2d::Polyline& edge) {
+            return std::none_of(pts.begin(), pts.end(), [&](const Vec2& p) {
+                return geom2d::closestPoint(edge, p).distance <= 2.0 * tol;
+            });
+        };
+        return std::all_of(pts.begin(), pts.end(),
+                           [&](const Vec2& p) { return region.contains(p, tol); }) &&
+               clearOf(region.outer) &&
+               std::all_of(region.holes.begin(), region.holes.end(), clearOf);
+    };
+    return std::any_of(a.begin(), a.end(), [&](const geom2d::Region& p) {
+        return std::any_of(b.begin(), b.end(), [&](const geom2d::Region& q) {
+            return inside(p.outer, q) || inside(q.outer, p);
+        });
+    });
+}
+
+/// Loops of edges as regions, those inside one another apart.
+std::vector<geom2d::Regions> unnested(const std::vector<geom2d::Polyline>& loops, double tol) {
+    std::vector<std::vector<geom2d::Polyline>> layers;
+    for (const geom2d::Polyline& loop : loops) {
+        const geom2d::Regions one = geom2d::buildRegions({loop}, tol);
+        const auto free = std::find_if(layers.begin(), layers.end(), [&](const auto& layer) {
+            return std::none_of(layer.begin(), layer.end(), [&](const geom2d::Polyline& other) {
+                return nested(one, geom2d::buildRegions({other}, tol), tol);
+            });
+        });
+        if (free == layers.end()) {
+            layers.push_back({loop});
+        } else {
+            free->push_back(loop);
+        }
+    }
+    std::vector<geom2d::Regions> out;
+    for (std::vector<geom2d::Polyline>& layer : layers) {
+        out.push_back(geom2d::buildRegions(std::move(layer), tol));
+    }
+    return out;
+}
+
 ContourSelection contourOutlines(const Document& doc, const Setup& setup, const Operation& picked,
                                  double tol, bool byHeight) {
     if (picked.geometry.empty()) {
@@ -1066,8 +1172,10 @@ ContourSelection contourOutlines(const Document& doc, const Setup& setup, const 
     ContourSelection selection;
     // Open contours run on their own; the closed ones join the loops below.
     std::vector<bool> open(op.geometry.size(), false);
+    std::vector<std::vector<std::size_t>> closedItems;
     for (const NumberedContour& c : numberedContours(doc, setup, op, tol)) {
         if (c.chain.path.isClosed()) {
+            closedItems.push_back(c.refs);
             continue;
         }
         const ShapeRef& first = op.geometry[c.refs.front()];
@@ -1088,17 +1196,113 @@ ContourSelection contourOutlines(const Document& doc, const Setup& setup, const 
     const auto sideOf = [&](const ShapeRef& ref) {
         return ref.side == GeometrySide::Default ? automaticSide(doc, setup, ref) : ref.side;
     };
-    std::vector<std::pair<long long, ContourOutline>> groups; // (height in um or 0, outline)
+    // With Bottom on the selected geometry a 2D contour takes each outline to its own height.
+    const bool ownBottoms = !byHeight && hasOwnBottoms(op);
+    // Whether one at `z` joins those from `low` to `high`.
+    const auto sameBottom = [&](double low, double high, double z) {
+        return !ownBottoms || std::max(high, z) - std::min(low, z) <= kSameBottom;
+    };
+    struct Group {
+        long long level; ///< The height in um (chamfers), or 0.
+        double high;     ///< The highest of its outlines; the lowest is the outline's own z.
+        ContourOutline g;
+    };
+    std::vector<Group> groups;
     const auto add = [&](const cad::FaceOutline& outline, GeometrySide side) {
         const long long level = byHeight ? std::llround(outline.z * 1000.0) : 0;
-        for (auto& [l, g] : groups) {
-            if (l == level && g.side == side) {
+        for (auto& [l, high, g] : groups) {
+            if (l == level && g.side == side && sameBottom(g.outline.z, high, outline.z) &&
+                (byHeight || !nested(g.outline.regions, outline.regions, tol))) {
                 g.outline.regions = geom2d::unite(g.outline.regions, outline.regions, {tol});
                 g.outline.z = std::min(g.outline.z, outline.z);
+                high = std::max(high, outline.z);
                 return;
             }
         }
-        groups.push_back({level, ContourOutline{outline, side}});
+        groups.push_back({level, outline.z, ContourOutline{outline, side}});
+    };
+    // The closed loops of a 2D contour's edges, each an outline of its own.
+    const auto addLoops = [&](const Uuid& modelId, const std::vector<int>& indices,
+                              GeometrySide side) {
+        const cad::Model& model = requireModel(doc, modelId);
+        const Transform3 toWcs = modelToWcs(*doc.project().findModel(modelId), setup);
+        struct Loops {
+            GeometrySide side;
+            double z;    ///< The lowest.
+            double high; ///< The highest.
+            std::vector<geom2d::Polyline> paths;
+        };
+        std::vector<Loops> found;
+        std::vector<cad::EdgeChain> chains = cad::edgeChains(model, indices, toWcs, tol);
+        // An edge along the tool axis is a point seen from above: nothing to cut, unless it only
+        // joins two others of an outline that goes up a step.
+        for (const int index : indices) {
+            if (!cad::edgeChains(model, {index}, toWcs, tol).empty()) {
+                continue;
+            }
+            const Vec3 at =
+                toWcs * cad::signatureOf(model, cad::SubShapeType::Edge, index).centroid;
+            if (std::none_of(chains.begin(), chains.end(), [&](const cad::EdgeChain& c) {
+                    return geom2d::closestPoint(c.path, at.head<2>()).distance <= 3.0 * tol;
+                })) {
+                throw userError(
+                    "a selected edge runs along the tool axis: there is no outline to cut");
+            }
+        }
+        if (std::any_of(chains.begin(), chains.end(),
+                        [](const cad::EdgeChain& c) { return !c.path.isClosed(); })) {
+            // Edges at several heights that close a loop seen from above, or none (refused). Each
+            // loop's height is the lowest of its own edges.
+            const cad::FaceOutline outline = cad::edgeLoops(model, indices, toWcs, tol);
+            std::vector<cad::EdgeChain> single;
+            for (const int index : indices) {
+                for (cad::EdgeChain& edge : cad::edgeChains(model, {index}, toWcs, tol)) {
+                    single.push_back(std::move(edge));
+                }
+            }
+            chains.clear();
+            const auto addLoop = [&](const geom2d::Polyline& loop) {
+                double z = std::numeric_limits<double>::infinity();
+                for (const cad::EdgeChain& edge : single) {
+                    const std::vector<Vec2> pts = edge.path.discretize(tol);
+                    if (std::all_of(pts.begin(), pts.end(), [&](const Vec2& p) {
+                            return geom2d::closestPoint(loop, p).distance <= 3.0 * tol;
+                        })) {
+                        z = std::min(z, edge.z);
+                    }
+                }
+                chains.push_back({loop, std::isfinite(z) ? z : outline.z});
+            };
+            for (const geom2d::Region& region : outline.regions) {
+                addLoop(region.outer);
+                std::for_each(region.holes.begin(), region.holes.end(), addLoop);
+            }
+        }
+        for (cad::EdgeChain& chain : chains) {
+            GeometrySide on = side;
+            if (on == GeometrySide::Default) {
+                // No flat face has the loop (the foot of a wall with a radius below it, #661).
+                on = closedLoopSide(model, toWcs, chain.path, chain.z);
+            }
+            const auto same = std::find_if(found.begin(), found.end(), [&](const Loops& l) {
+                return l.side == on && sameBottom(l.z, l.high, chain.z);
+            });
+            if (same == found.end()) {
+                found.push_back({on, chain.z, chain.z, {std::move(chain.path)}});
+            } else {
+                same->z = std::min(same->z, chain.z);
+                same->high = std::max(same->high, chain.z);
+                same->paths.push_back(std::move(chain.path));
+            }
+        }
+        for (const Loops& l : found) {
+            for (geom2d::Regions& regions : unnested(l.paths, tol)) {
+                cad::FaceOutline outline;
+                outline.regions = std::move(regions);
+                outline.z = l.z;
+                add(outline, l.side);
+            }
+        }
     };
     // A 2D contour's picked floors: the walls that rise from them (a chamfer has edges only).
     std::vector<bool> taken(op.geometry.size(), false);
@@ -1113,7 +1317,24 @@ ContourSelection contourOutlines(const Document& doc, const Setup& setup, const 
         }
         std::move(floors.open.begin(), floors.open.end(), std::back_inserter(selection.open));
     }
-    // Edges by model, side and (chamfers) height: each group chains into closed loops.
+    // Edges by model, side and (chamfers) height: each group chains into closed loops. Those of one
+    // closed contour of a 2D contour are on the first side set on any of them, else on the first
+    // automatic side found.
+    std::vector<GeometrySide> contourSide(op.geometry.size(), GeometrySide::Default);
+    if (!byHeight) {
+        for (const std::vector<std::size_t>& refs : closedItems) {
+            GeometrySide side = GeometrySide::Default;
+            for (const std::size_t k : refs) {
+                side = side == GeometrySide::Default ? op.geometry[k].side : side;
+            }
+            for (const std::size_t k : refs) {
+                side = side == GeometrySide::Default ? sideOf(op.geometry[k]) : side;
+            }
+            for (const std::size_t k : refs) {
+                contourSide[k] = side;
+            }
+        }
+    }
     std::map<std::tuple<Uuid, GeometrySide, long long>, std::vector<int>> edges;
     for (std::size_t k = 0; k < op.geometry.size(); ++k) {
         const ShapeRef& ref = op.geometry[k];
@@ -1136,13 +1357,18 @@ ContourSelection contourOutlines(const Document& doc, const Setup& setup, const 
             throw userError("a selected edge no longer exists in the model; select it again");
         }
         const double z = (modelToWcs(*entry, setup) * ref.signature.centroid).z();
-        edges[{ref.modelId, sideOf(ref), byHeight ? std::llround(z * 1000.0) : 0}].push_back(
-            *index);
+        const GeometrySide side =
+            contourSide[k] == GeometrySide::Default ? sideOf(ref) : contourSide[k];
+        edges[{ref.modelId, side, byHeight ? std::llround(z * 1000.0) : 0}].push_back(*index);
     }
     for (const auto& [group, indices] : edges) {
         const Uuid& modelId = std::get<0>(group);
         const ModelEntry* entry = doc.project().findModel(modelId);
         try {
+            if (!byHeight) {
+                addLoops(modelId, indices, std::get<1>(group));
+                continue;
+            }
             add(cad::edgeLoops(requireModel(doc, modelId), indices, modelToWcs(*entry, setup), tol),
                 std::get<1>(group));
         } catch (const Error& e) {
@@ -1152,8 +1378,8 @@ ContourSelection contourOutlines(const Document& doc, const Setup& setup, const 
         }
     }
     std::vector<ContourOutline>& out = selection.closed;
-    for (auto& [level, g] : groups) {
-        out.push_back(std::move(g));
+    for (Group& group : groups) {
+        out.push_back(std::move(group.g));
     }
     std::stable_sort(out.begin(), out.end(), [](const ContourOutline& a, const ContourOutline& b) {
         return a.outline.z > b.outline.z;
@@ -1198,45 +1424,6 @@ std::vector<strategies::TraceChain> traceChains(const Document& doc, const Setup
 
 } // namespace
 
-namespace {
-
-/// Which side of a path on the part is air at the middle of its longest segment (`pts`, a
-/// closed loop's points or an open path's, in the WCS): +1 its left, -1 its right, 0 when that
-/// cannot be told. Points 0.05 mm to either side are tested against the part's solid, just below
-/// its height first (a top edge: the part under one side), then just above (a floor's edge: a
-/// wall rising on one side).
-int airSide(const cad::Model& model, const Transform3& toWcs, const std::vector<Vec2>& pts,
-            bool closed, double z) {
-    const std::size_t segments = closed ? pts.size() : pts.size() - 1;
-    std::size_t longest = 0;
-    for (std::size_t k = 0; k < segments; ++k) {
-        if ((pts[(k + 1) % pts.size()] - pts[k]).norm() >
-            (pts[(longest + 1) % pts.size()] - pts[longest]).norm()) {
-            longest = k;
-        }
-    }
-    const Vec2 a = pts[longest];
-    const Vec2 b = pts[(longest + 1) % pts.size()];
-    const Vec2 mid = 0.5 * (a + b);
-    const Vec2 t = (b - a).normalized();
-    const Vec2 left(-t.y(), t.x());
-    const Transform3 toModel = toWcs.inverse();
-    constexpr double step = 0.05; // across the path and in height
-    const auto solid = [&](const Vec2& xy, double h) {
-        return cad::containsPoint(model, toModel * Vec3(xy.x(), xy.y(), h));
-    };
-    for (const double dz : {-step, step}) {
-        const bool onLeft = solid(mid + step * left, z + dz);
-        const bool onRight = solid(mid - step * left, z + dz);
-        if (onLeft != onRight) {
-            return onLeft ? -1 : 1;
-        }
-    }
-    return 0;
-}
-
-} // namespace
-
 GeometrySide automaticSide(const Document& doc, const Setup& setup, const ShapeRef& ref) {
     const ModelEntry* entry = doc.project().findModel(ref.modelId);
     const cad::Model* model = doc.model(ref.modelId);
@@ -1264,17 +1451,7 @@ GeometrySide automaticSide(const Document& doc, const Setup& setup, const ShapeR
     if (outline.regions.empty()) {
         return GeometrySide::Default;
     }
-    // The outline counter-clockwise: its inside on the left.
-    geom2d::Polyline loop = outline.regions.front().outer;
-    if (loop.signedArea() < 0.0) {
-        loop.reverse();
-    }
-    const std::vector<Vec2> pts = loop.discretize(tol);
-    if (pts.size() < 3) {
-        return GeometrySide::Default;
-    }
-    const int air = airSide(*model, toWcs, pts, true, outline.z);
-    return air < 0 ? GeometrySide::Outside : air > 0 ? GeometrySide::Inside : GeometrySide::Default;
+    return closedLoopSide(*model, toWcs, outline.regions.front().outer, outline.z);
 }
 
 std::optional<ContourChain> contourChain(const Document& doc, const Setup& setup,
@@ -1390,7 +1567,12 @@ GeometrySide automaticContourSide(const Document& doc, const Setup& setup,
         return item.empty() ? GeometrySide::Default : automaticSide(doc, setup, item.front());
     }
     if (chain->path.isClosed()) {
-        return automaticSide(doc, setup, item.front());
+        const GeometrySide side = automaticSide(doc, setup, item.front());
+        const ModelEntry* of = doc.project().findModel(item.front().modelId);
+        const cad::Model* loaded = doc.model(item.front().modelId);
+        return side == GeometrySide::Default && of && loaded
+                   ? closedLoopSide(*loaded, modelToWcs(*of, setup), chain->path, chain->z)
+                   : side;
     }
     const std::vector<Vec2> pts = chain->path.discretize(tol);
     const ModelEntry* entry = doc.project().findModel(item.front().modelId);
@@ -4108,6 +4290,20 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
                                      strategies::plungeParams(op.parameters, *tool, preset), ctx);
     } else if (op.type == "contour2d") {
         const auto outlines = contourOutlines(doc, setup, op, ctx.chordTolerance, false);
+        // Bottom on the selected geometry: each outline's own height and the offset, as a pocket's
+        // floors (#661).
+        double lowest = std::numeric_limits<double>::infinity();
+        for (const ContourOutline& o : outlines.closed) {
+            lowest = std::min(lowest, o.outline.z);
+        }
+        for (const OpenOutline& o : outlines.open) {
+            lowest = std::min(lowest, o.z);
+        }
+        const auto bottomOf = [&](double z) {
+            return hasOwnBottoms(op) && z > lowest + kSameHeight
+                       ? z + effectiveHeights(op).bottom.offset
+                       : hv.bottom.value_or(z);
+        };
         strategies::ContourParams cp = strategies::contourParams(op.parameters, *tool, preset);
         if (op.startPoint) {
             // The lead-in goes in next to the picked vertex or vertical edge.
@@ -4136,7 +4332,7 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
             cp.walls = closed[k].walls;
             appendPass(tp,
                        strategies::contour(closed[k].outline.regions, hv.top.value_or(stock.top),
-                                           hv.bottom.value_or(closed[k].outline.z), cp, ctx),
+                                           bottomOf(closed[k].outline.z), cp, ctx),
                        k == 0);
         }
         const std::vector<OpenOutline> open =
@@ -4146,8 +4342,8 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
             cp.geometryZ = o.z;
             cp.walls = o.walls;
             appendPass(tp,
-                       strategies::openContour(o.contour, hv.top.value_or(stock.top),
-                                               hv.bottom.value_or(o.z), cp, ctx),
+                       strategies::openContour(o.contour, hv.top.value_or(stock.top), bottomOf(o.z),
+                                               cp, ctx),
                        closed.empty() && k == 0);
         }
     } else if (op.type.rfind("turn_", 0) == 0) {

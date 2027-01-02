@@ -474,13 +474,22 @@ void PropertyPanel::setChipHighlight(const std::vector<document::ShapeRef>& shap
         return;
     }
     chipHighlight_ = shapes;
-    emit featureHighlighted(isVisible() ? shapes : std::vector<document::ShapeRef>{});
+    showHighlights();
+}
+
+void PropertyPanel::showHighlights() {
+    std::vector<document::ShapeRef> shapes;
+    if (isVisible()) {
+        shapes = chipHighlight_;
+        shapes.insert(shapes.end(), geometryRows_.begin(), geometryRows_.end());
+    }
+    emit featureHighlighted(shapes);
 }
 
 void PropertyPanel::showEvent(QShowEvent* event) {
     QScrollArea::showEvent(event);
     showHeightsOverlay();
-    emit featureHighlighted(chipHighlight_);
+    showHighlights();
     emit dimensionsShown(dimensions_);
 }
 
