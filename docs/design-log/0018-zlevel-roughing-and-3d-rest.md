@@ -559,7 +559,11 @@ outline round. With such a sliver on top everything was read inside out, and shr
 all vanished: on the pocket part of #371 a patch of 94 mm² that a deeper level had not been able to
 get into, so that links at depth no longer kept off it. On a cavity turned 116.1° on the table, one
 link then went 2.5 mm at full depth through 50 mm³ of such a patch. Which sliver is on top depends
-on how the part lies.
+on how the part lies. Both were seen with the first tracing. With that of DL-0093 such patches were
+still lost, nearly always on the pocket part, and 3 of 4,266 toolpaths came out different for it. In
+one of them the pass along the walls at the top level went through the wedges that the deeper levels
+had left in three corners of the pocket, with 72° of the tool's rim in stock where the load limit
+made 51°.
 
 `geom2d::offset` now puts a 1 mm square of its own on top, out of reach of the rest, and leaves what
 becomes of it out of the result. An outline is given the direction of what it is in its region, the
