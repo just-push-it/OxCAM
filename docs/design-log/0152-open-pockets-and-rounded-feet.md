@@ -92,7 +92,8 @@ step at a time, to the top of the foot; the last step is there if the size does 
   cut first.
 - From one step to the next the tool rises where it is and feeds over. Where the next start is not
   near, it goes down in what is already cut, at the plunge feed. It never goes down into stock.
-- Under a drafted wall the steps end at the top of the radius, not at the top of the wall.
+- Under a drafted wall the steps end at the top of the radius, not at the top of the wall. A radius
+  the model has as several faces one over the other is one foot, as long as it gets steeper.
 
 **Load.** Each step cuts with the tool's side, as tall as the ledge that is left above it. Cut area in
 mm2 along the longest passes of a 10 mm tool at a 4 mm stepover, 10 mm deep:
@@ -173,6 +174,8 @@ None.
 
 ## Known limitations
 
+- A chamfer the model has as two faces one over the other is not taken for a foot: neither gets
+  steeper.
 - Without a Fine step down the last level leaves a ledge over a radius at the foot.
 - With a ball end mill the middle passes can still be up to two stepovers apart.
 - Stock outside the part is cut out to its edge across the whole opening, however far that is.

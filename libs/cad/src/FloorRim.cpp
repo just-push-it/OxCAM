@@ -276,18 +276,21 @@ private:
                 continue;
             }
             take(g, out_.feet);
-            // The wall over it, which can be several faces one over the other.
-            std::vector<int> under{g};
+            // What goes on over it, which can be several faces one over the other: the rest of a
+            // radius that is split, as long as it gets steeper, then the wall.
+            std::vector<std::pair<int, bool>> under{{g, true}};
             while (!under.empty()) {
-                const int u = under.back();
+                const auto [u, isFoot] = under.back();
                 under.pop_back();
                 for (TopExp_Explorer ex(face(u), TopAbs_EDGE); ex.More(); ex.Next()) {
                     const TopoDS_Edge& edge = TopoDS::Edge(ex.Current());
                     for (const int h : across(edge, u)) {
                         if (!seen_[static_cast<std::size_t>(h)] && isWallOver(edge, u, h)) {
                             seen_[static_cast<std::size_t>(h)] = 1;
-                            take(h, out_.walls);
-                            under.push_back(h);
+                            const auto [from, to] = leaning(h);
+                            const bool more = isFoot && to < from - kSteeper;
+                            take(h, more ? out_.feet : out_.walls);
+                            under.emplace_back(h, more);
                         }
                     }
                 }

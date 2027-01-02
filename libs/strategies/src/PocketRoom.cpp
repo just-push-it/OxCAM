@@ -432,6 +432,11 @@ PocketRoom::PocketRoom(const std::vector<const PocketFloor*>& floors, const Regi
             }
         }
         for (const PocketFloor::Foot& foot : floor->feet) {
+            if (foot.floor && std::none_of(opening.begin(), opening.end(), [&](const Region& area) {
+                    return area.contains(*foot.floor, ctx.chordTolerance);
+                })) {
+                continue; // another pocket's
+            }
             feet_.push_back(foot);
             feetTop_ = std::max(feetTop_, foot.top);
             if (!foot.wall) {

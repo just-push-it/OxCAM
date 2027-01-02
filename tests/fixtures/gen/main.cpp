@@ -876,6 +876,17 @@ TopoDS_Shape openPockets() {
     return chamfer.Shape();
 }
 
+/// The same with every face split at kSplit, which halves the radius at the foot of kFoot.
+TopoDS_Shape openPocketsSplit() {
+    using namespace open_pockets;
+    const TopoDS_Shape s = openPockets();
+    const auto between = [&](double low, double high) {
+        return BRepAlgoAPI_Common(s, box(Vec3(-1, -1, low), Vec3(kLength + 1, kWidth + 1, high)))
+            .Shape();
+    };
+    return fuse(between(-1, kSplit), between(kSplit, kTop + 1));
+}
+
 TopoDS_Shape bossPlate() {
     using namespace boss_plate;
     TopoDS_Shape s = BRepPrimAPI_MakeBox(kSize, kSize, kThickness).Shape();
@@ -1299,6 +1310,7 @@ int main(int argc, char** argv) {
         write(contourRooms(), "contour_rooms.step");
         write(steppedPockets(), "stepped_pockets.step");
         write(openPockets(), "open_pockets.step");
+        write(openPocketsSplit(), "open_pockets_split.step");
         write(steppedShaft(), "shaft.step");
         write(filletPocket(), "fillet_pocket.step");
         write(boredPart(), "bored.step");

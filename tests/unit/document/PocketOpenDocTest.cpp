@@ -49,9 +49,10 @@ struct Fixture {
     CancelToken cancel;
     NullProgress progress;
 
-    explicit Fixture(const tooling::Tool& cutter = tooling::makeFlatEndMill(1, 8.0, 30.0, 70.0)) {
+    explicit Fixture(const tooling::Tool& cutter = tooling::makeFlatEndMill(1, 8.0, 30.0, 70.0),
+                     const char* file = "open_pockets.step") {
         modelId = ::ocam::test::edit(doc).importModel(
-            std::filesystem::path(OCAM_FIXTURE_DIR) / "open_pockets.step", cancel, progress);
+            std::filesystem::path(OCAM_FIXTURE_DIR) / file, cancel, progress);
         setupId = ::ocam::test::edit(doc).addSetup(modelId);
         const tooling::Tool tool = testing::withPreset(cutter);
         ::ocam::test::edit(doc).modify("op", [&](Project& p) {
@@ -204,6 +205,33 @@ TEST_CASE("the open sides and the feet of a floor are told from the model",
     CHECK(rim(kFootOpen).feet.size() >= 3);
     CHECK(rim(kChamfer).open.empty());
     CHECK(rim(kChamfer).feet.size() == 4);
+}
+
+TEST_CASE("a radius split into two faces is one foot (#660)",
+          "[document][generate][pocket_open][pocket_fine]") {
+    const tooling::Tool tool = tooling::makeFlatEndMill(1, 8.0, 30.0, 70.0);
+    Fixture whole(tool);
+    Fixture split(tool, "open_pockets_split.step");
+    const auto rim = [](const Fixture& f) {
+        return cad::floorRim(*f.doc.model(f.modelId), f.faceAt(kFoot.floor),
+                             Transform3::Identity());
+    };
+    CHECK(rim(split).feet.size() == 2 * rim(whole).feet.size());
+    CHECK(rim(split).walls.empty());
+    for (Fixture* f : {&whole, &split}) {
+        f->edit([](Operation& op) {
+            op.parameters["multiple_step_downs"] = false;
+            op.parameters["fine_step_down"] = 0.5;
+        });
+        f->pick({kFoot.floor});
+    }
+    const Fixture::Cut a = whole.cut();
+    const Fixture::Cut b = split.cut();
+    for (double in = 0.3; in < kFootRadius + 2.0; in += 0.2) {
+        CAPTURE(in);
+        CHECK(b.topAt(kFoot.x0 + in, 90) == Approx(a.topAt(kFoot.x0 + in, 90)).margin(0.02));
+    }
+    CHECK(b.topAt(kFoot.x0 + 0.5, 90) < kFoot.floor + kFootRadius + 0.5);
 }
 
 TEST_CASE("open pockets are cut out through their open sides and nowhere else (#660)",

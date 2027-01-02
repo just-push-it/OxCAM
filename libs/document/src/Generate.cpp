@@ -32,6 +32,7 @@
 #include <ocam/foundation/Sha256.hpp>
 #include <ocam/foundation/Version.hpp>
 #include <ocam/geom2d/Clip.hpp>
+#include <ocam/geom2d/PathOps.hpp>
 #include <ocam/machine/Kinematics.hpp>
 #include <ocam/sim/Compare.hpp>
 #include <ocam/sim/Rest.hpp>
@@ -393,12 +394,16 @@ bool addRims(std::vector<strategies::PocketFloor>& floors, const Document& doc, 
                 floors[k].open.push_back(std::move(line));
             }
         }
+        std::optional<Vec2> inside;
+        if (!floors[k].area.empty()) {
+            inside = geom2d::interiorPoint(floors[k].area.front(), tol);
+        }
         for (const bool wall : {false, true}) {
             for (const int face : wall ? rim.walls : rim.feet) {
                 geom3d::Mesh mesh = cad::tessellateFaces(model, {face}, {tol, 0.1});
                 mesh.transform(toWcs);
                 const double top = mesh.bounds().max.z();
-                floors[k].feet.push_back({top, std::move(mesh), wall});
+                floors[k].feet.push_back({top, std::move(mesh), wall, inside});
             }
         }
         any = any || !floors[k].open.empty() || !floors[k].feet.empty();

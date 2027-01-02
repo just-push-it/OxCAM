@@ -106,6 +106,8 @@ struct PocketFloor {
         double top = 0.0; ///< Its highest point.
         geom3d::Mesh mesh;
         bool wall = false; ///< The drafted wall.
+        /// A place on the floor it belongs to, which tells the pockets of one PocketFloor apart.
+        std::optional<Vec2> floor{};
     };
     /// Its open sides (DL-0152), seen from above: the edges no wall rises from. The tool comes in
     /// and goes out there.

@@ -180,6 +180,8 @@ inline constexpr Box kFoot{135, 72, 175, 108, 13};   ///< Closed, kFootRadius ro
 inline constexpr Box kFootOpen{135, 0, 175, 34, 11}; ///< Open at y = 0, kFootRadius round its foot.
 inline constexpr Box kChamfer{135, 44, 175, 62, 17}; ///< Closed, kChamferWidth x 45 at its foot.
 inline constexpr double kFootRadius = 3, kChamferWidth = 2;
+inline constexpr double kSplit =
+    kFoot.floor + 1; ///< open_pockets_split.step: its faces split here.
 inline constexpr Box kClosed{190, 30, 210, 90, 20};
 inline constexpr Box kStep{222, 0, 240, 120, 18}; ///< A wall at x = 222 only.
 } // namespace open_pockets

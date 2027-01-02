@@ -1393,10 +1393,11 @@ private:
                 ring.passes = geom2d::clipPaths(ring.passes, material, true, clip_);
             }
             std::erase_if(ring.passes, [](const auto& pass) { return pass.size() < 2; });
-            if (ring.passes.empty()) {
-                break;
+            if (!ring.passes.empty()) {
+                rings.push_back(std::move(ring));
+            } else if (geom2d::subtract(ring.area, been, clip_).empty()) {
+                break; // further in everything is cut; else there can be stock further in
             }
-            rings.push_back(std::move(ring));
         }
         while (!rings.empty()) {
             Ring ring = std::move(rings.back());
