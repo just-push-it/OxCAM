@@ -30,10 +30,27 @@ the GitHub release takes its notes from it, so every release needs its section b
   pocket around it was cut as a boss, and a boss picked with the part's outside was skipped
 - **Pocket walls with a radius at the foot are cut from inside** (#661). A 2D contour cut a trench round the
   outside of the pocket
+- **3D roughing's passes come out smooth** (#653). Along a straight side they run straight, round a boss
+  they are round, and each arc or line runs into the next without a corner. The long passes used to wave
+  by a tenth of a millimetre or more, growing from pass to pass, and the fine steps went round a boss in
+  short straights. The leads are true arcs now too. The tool also runs right up to your Load limit, where
+  it often stayed a few degrees under, so there are fewer passes: a plate with two bosses takes 700 s
+  instead of 735 s with a 6 mm end mill. Saved projects change once their toolpaths are regenerated;
+  their settings stay as saved
+- **3D roughing keeps track of the stock it leaves standing in a narrow gap** (#653). The levels below
+  were not told of it, so they could plunge into it, or go far over the Load limit beside it. Now they go
+  round it, and what one level cannot cut within the limit is cut by the next one up where that can. Some
+  gaps and small pockets that were given up on are cleared, and the fine steps go round both of two bosses
+  that stand close together, where they often went round only one. Cuts like those take longer than they
+  did. A gap hardly wider than the tool can keep a little more stock: there is no way to cut it within the
+  limit
+- **3D roughing no longer plunges into a closed pocket** (#653). After a plunge into solid stock every cut
+  is over the Load limit, so with **Entry** at Plunge it marked the floor and left the pocket, or cut part
+  of it at full width at the fine steps. Now it leaves such a pocket alone. Helix and Ramp clear it
 - **3D roughing no longer forgets stock that a deeper level left uncut** (#653). On some parts, depending on
   how they lie on the table, a rounding error made it lose a patch the tool could not get into deeper down, a
-  web beside a boss for example. It could then move through that patch at depth, or start its passes in other
-  places. Now it keeps off it and lifts where it has to. Most toolpaths stay as they are
+  web beside a boss for example. It could then move through that patch at depth. Now it keeps off it and
+  lifts where it has to
 
 ### Fixes
 

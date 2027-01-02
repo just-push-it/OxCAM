@@ -4,7 +4,7 @@
 # Code only the tests use (comparisons, sample builders) lives here, so it is never built into
 # the programs: every ocam_* library is static and ships in them. ocam_add_test links
 # ocam_test_support; the document-level helpers are linked where they are used.
-add_library(ocam_test_support STATIC support/ToolpathCompare.cpp)
+add_library(ocam_test_support STATIC support/CutterReplay.cpp support/ToolpathCompare.cpp)
 target_include_directories(ocam_test_support PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/support)
 target_link_libraries(ocam_test_support PUBLIC ocam::toolpath)
 ocam_set_warnings(ocam_test_support)
