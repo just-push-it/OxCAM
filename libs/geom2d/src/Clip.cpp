@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <limits>
 #include <utility>
 #include <vector>
@@ -18,6 +19,7 @@ namespace c2 = Clipper2Lib;
 
 // Fixed-point precision used by Clipper2: 1e-6 mm resolution.
 constexpr int kDecimals = 6;
+constexpr double kRounding = 1e-6;
 
 c2::PathD toPath(const Polyline& loop, double chordTolerance) {
     c2::PathD path;
@@ -186,6 +188,49 @@ c2::JoinType toJoin(JoinStyle j) {
     return c2::JoinType::Round;
 }
 
+// A path's area on Clipper2's grid: its sign is the way Clipper2 takes the path to run.
+double gridArea(const c2::PathD& path) {
+    int error = 0;
+    const auto onGrid = c2::ScalePath<std::int64_t, double>(path, 1.0 / kRounding, error);
+    return c2::Area(onGrid) * kRounding * kRounding;
+}
+
+// Whether the loop is nowhere thicker than the tolerance: made that much thinner, nothing is left
+// of it. (Where it crosses itself, only the parts that run the way it does as a whole count.)
+bool isHairline(const c2::PathD& path, double chordTolerance) {
+    const double inset = 0.5 * chordTolerance + kRounding;
+    return c2::InflatePaths({path}, -inset, c2::JoinType::Miter, c2::EndType::Polygon, 2.0,
+                            kDecimals)
+        .empty();
+}
+
+// The regions' loops, each in the direction of what it is: outer loops anticlockwise, holes
+// clockwise. Hairlines stay as they are: which way they run is down to rounding and to arcs cut
+// into chords, and there is next to nothing in them. Where all the loops run the wrong way none is
+// turned, as Clipper2 can offset those too, and the second value is true.
+std::pair<c2::PathsD, bool> directedPaths(const Regions& regions, double chordTolerance) {
+    c2::PathsD paths;
+    std::vector<double> areas; // negative where the loop runs the wrong way
+    const auto add = [&](const Polyline& loop, bool hole) {
+        paths.push_back(toPath(loop, chordTolerance));
+        areas.push_back(gridArea(paths.back()) * (hole ? -1.0 : 1.0));
+    };
+    for (const Region& region : regions) {
+        add(region.outer, false);
+        for (const Polyline& hole : region.holes) {
+            add(hole, true);
+        }
+    }
+    const bool allWrong = std::ranges::any_of(areas, [](double a) { return a < 0.0; }) &&
+                          std::ranges::none_of(areas, [](double a) { return a > 0.0; });
+    for (std::size_t k = 0; k < paths.size() && !allWrong; ++k) {
+        if (areas[k] < 0.0 && !isHairline(paths[k], chordTolerance)) {
+            std::reverse(paths[k].begin(), paths[k].end());
+        }
+    }
+    return {std::move(paths), allWrong};
+}
+
 Regions boolean(c2::ClipType type, const Regions& a, const Regions& b, const ClipOptions& o) {
     c2::PolyTreeD tree;
     c2::BooleanOp(type, c2::FillRule::NonZero, toPaths(a, o.chordTolerance),
@@ -196,9 +241,26 @@ Regions boolean(c2::ClipType type, const Regions& a, const Regions& b, const Cli
 } // namespace
 
 Regions offset(const Regions& regions, double delta, const ClipOptions& options) {
-    const c2::PathsD inflated = c2::InflatePaths(
-        toPaths(regions, options.chordTolerance), delta, toJoin(options.join), c2::EndType::Polygon,
-        options.miterLimit, kDecimals, options.chordTolerance);
+    auto [paths, allWrong] = directedPaths(regions, options.chordTolerance);
+    const c2::RectD box = c2::GetBounds(paths);
+    if (!box.IsValid()) {
+        return {}; // not a single point
+    }
+    // Clipper2 takes the direction of the topmost loop for that of the whole set. Where that is a
+    // hairline that rounding has reversed, every shape comes out inside out: what should shrink a
+    // little vanishes. So a square of our own goes on top, out of reach of the rest, and what
+    // becomes of it is left out. It runs the way the loops do.
+    const double top = box.bottom; // (Clipper2's y runs down.)
+    const double reach = std::max(options.miterLimit, 2.0) * std::abs(delta) + 1.0;
+    const double y = top + 2.0 * reach;
+    c2::PathD square{{0.0, y}, {1.0, y}, {1.0, y + 1.0}, {0.0, y + 1.0}};
+    if (allWrong) {
+        std::reverse(square.begin(), square.end());
+    }
+    paths.push_back(std::move(square));
+    c2::PathsD inflated = c2::InflatePaths(paths, delta, toJoin(options.join), c2::EndType::Polygon,
+                                           options.miterLimit, kDecimals, options.chordTolerance);
+    std::erase_if(inflated, [&](const c2::PathD& path) { return path.front().y > top + reach; });
     // Rebuild nesting (and merge anything that grew together).
     c2::PolyTreeD tree;
     c2::BooleanOp(c2::ClipType::Union, c2::FillRule::NonZero, inflated, {}, tree, kDecimals);

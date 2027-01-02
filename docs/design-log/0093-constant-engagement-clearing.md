@@ -621,10 +621,10 @@ Six of the settings on the fourteen shapes above: 140.9 to 73.8 s.
 - **Smallest piece is also the least a start must take**, so a large one under a light load limit can
   leave a whole plug: 5 mm² with a 6 mm mill at a tenth of its diameter left 604 and 326 mm³ more than
   the first tracing in two gaps, which that had driven through at full width.
-- **A polygon offset can come out inside out** when its topmost piece is a hairline (1e-6 mm²) whose
-  outline rounding has reversed: Clipper2 takes the direction of the topmost path for all of them.
-  Here specks are dropped before such offsets. `geom2d::offset`, which every operation uses, is as it
-  was.
+- **A polygon offset could come out inside out** when its topmost piece was a hairline (1e-6 mm²) whose
+  outline rounding had reversed: Clipper2 takes the direction of the topmost path for all of them.
+  Specks are dropped before such offsets here. `geom2d::offset`, which every operation uses, no longer
+  does it either (DL-0018, "Slivers whose outline runs backwards").
 - **Ledges narrower than two cells** (0.3 mm from a 10 mm tool up) are not worth an entry, so a fine
   step that only has such a ledge to take is skipped: four of the seven on the plate's taper with the
   10 mm mill, as with the first tracing.

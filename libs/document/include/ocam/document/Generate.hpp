@@ -380,10 +380,12 @@ HeightsArea heightsArea(const Document& doc, const Setup& setup, const Operation
 // inside (#661, DL-0153)
 // 110: 3D roughing's passes are smooth: arcs tangent to one another, at the load limit (#653,
 // DL-0093)
-// 111: a 2D pocket cuts out through its open sides and comes in there, goes over a face beside them
+// 111: 3D roughing no longer loses track of uncut stock when rounding reversed the outline of a
+// hairline sliver (#653, DL-0018)
+// 112: a 2D pocket cuts out through its open sides and comes in there, goes over a face beside them
 // that was not picked only as far as the picked floor takes, and cuts up to walls with a radius or
 // chamfer at the foot; a bull nose leaves no ridge on its floor (#660, DL-0152)
-inline constexpr int kToolpathRevision = 111;
+inline constexpr int kToolpathRevision = 112;
 
 /// The containment (strategies::kBoundaryToolKey) of an operation that machined outside its
 /// machining boundary, which is no longer offered (#373): none chosen yet. Generation refuses it.

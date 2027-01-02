@@ -22,7 +22,9 @@ struct ClipOptions {
 };
 
 /// Grows (delta > 0) or shrinks (delta < 0) regions. Holes shrink when regions grow. Regions
-/// that vanish are removed; regions that split produce several outputs.
+/// that vanish are removed; regions that split produce several outputs. A loop counts as what it is
+/// in its region, the outer one or a hole, whichever way it runs. Only a hairline, nowhere thicker
+/// than the chord tolerance, may get lost if it runs the wrong way and other loops do not.
 Regions offset(const Regions& regions, double delta, const ClipOptions& options = {});
 
 /// A closed loop's points (not repeating the first) with those within `eps` of the segment between

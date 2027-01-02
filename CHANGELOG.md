@@ -60,6 +60,10 @@ the GitHub release takes its notes from it, so every release needs its section b
 - **3D roughing no longer plunges into a closed pocket** (#653). After a plunge into solid stock every cut
   is over the Load limit, so with **Entry** at Plunge it marked the floor and left the pocket, or cut part
   of it at full width at the fine steps. Now it leaves such a pocket alone. Helix and Ramp clear it
+- **3D roughing no longer forgets stock that a deeper level left uncut** (#653). On some parts, depending on
+  how they lie on the table, a rounding error made it lose a patch the tool could not get into deeper down, a
+  web beside a boss for example. It could then move through that patch at depth. Now it keeps off it and
+  lifts where it has to
 
 ### Fixes
 
