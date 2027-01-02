@@ -18,6 +18,7 @@ namespace c2 = Clipper2Lib;
 
 // Fixed-point precision used by Clipper2: 1e-6 mm resolution.
 constexpr int kDecimals = 6;
+constexpr double kRounding = 1e-6;
 
 c2::PathD toPath(const Polyline& loop, double chordTolerance) {
     c2::PathD path;
@@ -187,14 +188,15 @@ c2::JoinType toJoin(JoinStyle j) {
 }
 
 // The regions' loops, each in the direction of what it is: outer loops anticlockwise, holes
-// clockwise. Slivers stay as they are: rounding decides which way they run, and a hairline comes
-// out the same either way.
+// clockwise. Hairlines thinner than the tolerance stay as they are: which way they run is down to
+// rounding and to arcs cut into chords, and there is next to nothing in them.
 c2::PathsD directedPaths(const Regions& regions, double chordTolerance) {
     c2::PathsD paths;
     const auto add = [&](const Polyline& loop, bool hole) {
         c2::PathD path = toPath(loop, chordTolerance);
         const double area = c2::Area(path);
-        if (hole ? area > kSliverArea : area < -kSliverArea) {
+        const double hairline = (chordTolerance + kRounding) * c2::Length(path, true);
+        if (hole ? area > hairline : area < -hairline) {
             std::reverse(path.begin(), path.end());
         }
         paths.push_back(std::move(path));

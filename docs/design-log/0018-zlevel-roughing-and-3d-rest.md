@@ -559,9 +559,11 @@ then went 2.5 mm at full depth through 50 mm³ of such a patch. Which sliver is 
 the part lies.
 
 `geom2d::offset` now puts a 1 mm square of its own on top, out of reach of the rest, and leaves what
-becomes of it out of the result. An outline over 1e-6 mm² is given the direction of what it is in
-its region, the outer one or a hole. Slivers stay as they are: a hairline grows into the same
-round-ended strip whichever way it runs.
+becomes of it out of the result. An outline is given the direction of what it is in its region, the
+outer one or a hole, unless it is a hairline thinner than the tolerance. Which way such a hairline
+runs is down to rounding and to arcs cut into chords, and there is next to nothing in it. Turning
+hairlines round moved the outlines beside them by 1e-6 mm, and a pass traced along those could then
+come out different for no reason.
 
 ## Sources
 
