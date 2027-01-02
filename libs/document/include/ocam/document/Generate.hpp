@@ -380,7 +380,9 @@ HeightsArea heightsArea(const Document& doc, const Setup& setup, const Operation
 // inside (#661, DL-0153)
 // 110: 3D roughing's passes are smooth: arcs tangent to one another, at the load limit (#653,
 // DL-0093)
-inline constexpr int kToolpathRevision = 110;
+// 111: 3D roughing no longer loses track of uncut stock when rounding reversed the outline of a
+// hairline sliver (#653, DL-0018)
+inline constexpr int kToolpathRevision = 111;
 
 /// The containment (strategies::kBoundaryToolKey) of an operation that machined outside its
 /// machining boundary, which is no longer offered (#373): none chosen yet. Generation refuses it.

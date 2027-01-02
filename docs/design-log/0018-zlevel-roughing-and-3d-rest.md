@@ -549,6 +549,32 @@ point of the swept tool over a ray at p is min over t of z(t) + lo(d(t)), which 
 A golden-section search over the part of the move within reach finds it. Rays already below the
 lower bound z_min + lo(d_min) are skipped. X/Y rays and multi-span tools keep the stepped sweep.
 
+## Slivers whose outline runs backwards
+
+The stock that deeper levels left uncut comes out of polygon booleans with hairline slivers in it,
+which are dropped by shrinking the outlines by 0.02 mm and growing them again (`geom2d::offset`,
+Clipper2). Clipper2 tells the inside from the outside by the direction an outline runs in, and takes
+the direction of the topmost outline for the whole set. Rounding to 1e-6 mm can turn a sliver's
+outline round. With such a sliver on top everything was read inside out, and shrunk by 0.02 mm it
+all vanished: on the pocket part of #371 a patch of 94 mm² that a deeper level had not been able to
+get into, so that links at depth no longer kept off it. On a cavity turned 116.1° on the table, one
+link then went 2.5 mm at full depth through 50 mm³ of such a patch. Which sliver is on top depends
+on how the part lies. Both were seen with the first tracing. With that of DL-0093 such patches were
+still lost, nearly always on the pocket part, and 3 of 4,266 toolpaths came out different for it. In
+one of them the pass along the walls at the top level went through the wedges that the deeper levels
+had left in three corners of the pocket, with 72° of the tool's rim in stock where the load limit
+made 51°.
+
+`geom2d::offset` now puts a 1 mm square of its own on top, out of reach of the rest, and leaves what
+becomes of it out of the result. An outline is given the direction of what it is in its region, the
+outer one or a hole, unless it is a hairline: nowhere thicker than the tolerance, so that nothing is
+left of it once it is shrunk by half that. (Its average width won't do as a measure. A long thin tail
+brings that under the tolerance for an outline with a real body too.) Which way a hairline runs is
+down to rounding and to arcs cut into chords, and there is next to nothing in it. Turning hairlines
+round moved the outlines beside them by 1e-6 mm, and a pass traced along those could then come out
+different for no reason. Where all outlines run the wrong way, hairlines or not, none is turned and
+the square runs the way they do. A thin outline on its own is not taken for a hole then.
+
 ## Sources
 
 - M. Held (1991), Choi & Jerard (1998), and DL-0007, DL-0012, DL-0013, DL-0016.
