@@ -4233,10 +4233,16 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
         for (const OpenOutline& o : outlines.open) {
             lowest = std::min(lowest, o.z);
         }
+        const double top = hv.top.value_or(stock.top);
         const auto bottomOf = [&](double z) {
-            return hasOwnBottoms(op) && z > lowest + kSameHeight
-                       ? z + effectiveHeights(op).bottom.offset
-                       : hv.bottom.value_or(z);
+            if (!hasOwnBottoms(op) || z <= lowest + kSameHeight) {
+                return hv.bottom.value_or(z);
+            }
+            const double bottom = z + effectiveHeights(op).bottom.offset;
+            if (bottom > top + kSameHeight) {
+                throw userError("the bottom height is above the top height"); // as resolveHeights
+            }
+            return bottom;
         };
         strategies::ContourParams cp = strategies::contourParams(op.parameters, *tool, preset);
         if (op.startPoint) {
@@ -4265,7 +4271,7 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
             cp.geometryZ = closed[k].outline.z;
             cp.walls = closed[k].walls;
             appendPass(tp,
-                       strategies::contour(closed[k].outline.regions, hv.top.value_or(stock.top),
+                       strategies::contour(closed[k].outline.regions, top,
                                            bottomOf(closed[k].outline.z), cp, ctx),
                        k == 0);
         }
@@ -4275,9 +4281,7 @@ toolpath::Toolpath generateIn(const Document& doc, const Setup& owner, const Set
             const OpenOutline& o = open[k];
             cp.geometryZ = o.z;
             cp.walls = o.walls;
-            appendPass(tp,
-                       strategies::openContour(o.contour, hv.top.value_or(stock.top), bottomOf(o.z),
-                                               cp, ctx),
+            appendPass(tp, strategies::openContour(o.contour, top, bottomOf(o.z), cp, ctx),
                        closed.empty() && k == 0);
         }
     } else if (op.type.rfind("turn_", 0) == 0) {

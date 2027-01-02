@@ -184,6 +184,23 @@ TEST_CASE("with Bottom on the selected geometry each outline is cut to its own b
         CHECK(near(heightsIn(cut, kIsland).back(), kIsland.floor + 1.5));
         CHECK(near(heightsIn(cut, kInner).back(), kInner.floor + 1.5));
     }
+    SECTION("one that is above the Top is refused, as the Bottom of all of them is") {
+        const auto withTop = [&](double top, double offset) {
+            const Uuid id = part.contour(floors, {HeightRef::Geometry, offset});
+            ::ocam::test::edit(part.doc).modify("top", [&](Project& p) {
+                p.findOperation(id)->heights.top = HeightSetting{HeightRef::PartTop, top - kTop};
+            });
+            return part.generate(id);
+        };
+        REQUIRE(kIsland.floor > kInner.floor + 2.0);
+        CHECK_THROWS_WITH(withTop(kIsland.floor - 1.0, 0.0),
+                          ContainsSubstring("the bottom height is above the top height"));
+        CHECK_THROWS_WITH(withTop(kIsland.floor + 1.0, 1.5),
+                          ContainsSubstring("the bottom height is above the top height"));
+        const auto cut = cutEnds(part, withTop(kIsland.floor, 0.0)); // at the Top: one pass there
+        CHECK(near(heightsIn(cut, kIsland).back(), kIsland.floor));
+        CHECK(near(heightsIn(cut, kInner).back(), kInner.floor));
+    }
     SECTION("any other Bottom is one depth for all") {
         const auto cut =
             cutEnds(part, part.generate(part.contour(floors, {HeightRef::PartTop, -7.0})));

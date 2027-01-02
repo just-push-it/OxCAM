@@ -27,7 +27,8 @@ stay apart, and each is cut to its own height plus the offset. Any other Bottom 
 Everything else follows from each outline being a pass of its own, as the two sides of an operation already
 were: Top is the same height for all, step downs are spread from Top to each bottom, tabs are measured up from each
 bottom, and each outline has its own leads and is checked against the part at its own depth. Closed
-outlines are cut highest first.
+outlines are cut highest first. An outline whose own bottom is above Top is refused, as an
+operation whose Bottom is above its Top is: Top is never raised for it.
 
 **Outlines inside one another.** Each closed chain of edges is a loop of its own, and outlines on one side
 are united only where neither lies inside the other. One inside another is its own pass. Outlines that
