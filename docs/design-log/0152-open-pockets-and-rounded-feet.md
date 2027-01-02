@@ -73,6 +73,8 @@ the edge, and R along the rest of it:
 | At a wall 60 / 45 degrees to it | 7.5 / 8.5 mm |
 | Wall along the edge, less than 10 mm away | 10 mm less that distance |
 
+![A face that was not picked beside the floor](../images/dl0152-unpicked-face.png)
+
 - Where the wall across is so near that the pass along it already goes over the edge, there is no pass
   along the edge.
 - On out through the other sides the tool keeps off such faces too, but for the strip it has gone over.

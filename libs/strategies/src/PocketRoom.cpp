@@ -469,6 +469,36 @@ OpenSides sidesOf(const Regions& area, const std::vector<std::vector<Vec2>>& ope
     return sides;
 }
 
+/// A line without jogs as small as two tracings of one edge are apart. Both ends stay.
+std::vector<Vec2> withoutJogs(const std::vector<Vec2>& line) {
+    constexpr double kJog = 1.5 * kSlack;
+    std::vector<Vec2> out;
+    const auto keep = [&](std::size_t from, std::size_t to, const auto& self) -> void {
+        const Vec2 d = line[to] - line[from];
+        const double n = d.squaredNorm();
+        double most = kJog;
+        std::size_t at = from;
+        for (std::size_t k = from + 1; k < to; ++k) {
+            const double t =
+                n > 0.0 ? std::clamp((line[k] - line[from]).dot(d) / n, 0.0, 1.0) : 0.0;
+            const double off = (line[from] + d * t - line[k]).norm();
+            if (off > most) {
+                most = off;
+                at = k;
+            }
+        }
+        if (at != from) {
+            self(from, at, self);
+            self(at, to, self);
+        } else {
+            out.push_back(line[to]);
+        }
+    };
+    out.push_back(line.front());
+    keep(0, line.size() - 1, keep);
+    return out;
+}
+
 /// What the tool's centre goes over as it runs along a wall, `reach` from it, as far as the wall
 /// itself goes: a strip kAlongWall wide. `wall` has the pocket on its left.
 void addAlongWall(const std::vector<Vec2>& wall, double reach, const OpenSides& sides,
@@ -892,7 +922,7 @@ void PocketRoom::keepToPicked(LevelRoom& room, const std::vector<Walls>& rings, 
                     walls.back().push_back(walls.back().front());
                 }
                 for (const std::vector<Vec2>& wall : walls) {
-                    addAlongWall(wall, ring.reach, sides, along);
+                    addAlongWall(withoutJogs(wall), ring.reach, sides, along);
                 }
                 for (const OpenRun& run : openRuns(region.outer, sides.none, tol)) {
                     if (run.closed) {
