@@ -607,14 +607,8 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent), commands_(this) {
                 }
                 view_->highlightShapes(shown);
             });
-    connect(panel_, &PropertyPanel::highlightShapes, this,
-            [this](const std::vector<document::ShapeRef>& shapes) {
-                std::vector<OcctView::PickedShape> picked;
-                for (const auto& s : shapes) {
-                    picked.push_back({s.modelId, s.type, s.index});
-                }
-                view_->selectShapes(picked);
-            });
+    connect(panel_, &PropertyPanel::viewSelectionDropped, this,
+            [this] { view_->selectShapes({}); });
     connect(panel_, &PropertyPanel::markShapes, this,
             [this](const std::vector<document::ShapeRef>& shapes) {
                 std::vector<OcctView::PickedShape> marked;
@@ -2613,8 +2607,12 @@ void MainWindow::clickOutsideView(QWidget* target, bool press, Qt::MouseButton b
         }
     }
     viewClearPosted_ = true;
-    QTimer::singleShot(0, this, [this] {
+    const bool keepRows = panel_->keepsGeometryRows(target); // and their highlight (#665)
+    QTimer::singleShot(0, this, [this, keepRows] {
         viewClearPosted_ = false;
+        if (!keepRows) {
+            panel_->clearGeometryRows();
+        }
         if (!view_->selectedShapes().empty()) {
             view_->selectShapes({});
             // Its description goes too; a prompt or what the click said stays.

@@ -23,6 +23,13 @@ the GitHub release takes its notes from it, so every release needs its section b
 - **Beside a square tab the tool goes down at the plunge feed** (#656). It went down at the cut feed
 - **A 2D contour cuts straight walls exactly straight** (#656). They ran up to 0.005 mm off toward the next
   corner, and the vertical lead arcs beside them came out as about 20 short lines. They are now one G2 or G3
+- **A 2D contour with Bottom on Selected geometry cuts each wall, edge or floor to its own bottom** (#661),
+  and the offset moves them all by the same amount, as in a 2D pocket. It cut everything to the deepest one,
+  into the shallower floors. Any other Bottom is still one depth for everything
+- **2D contour outlines inside one another are each cut on their own side** (#661). A bore picked with the
+  pocket around it was cut as a boss, and a boss picked with the part's outside was skipped
+- **Pocket walls with a radius at the foot are cut from inside** (#661). A 2D contour cut a trench round the
+  outside of the pocket
 - **3D roughing's passes come out smooth** (#653). Along a straight side they run straight, round a boss
   they are round, and each arc or line runs into the next without a corner. The long passes used to wave
   by a tenth of a millimetre or more, growing from pass to pass, and the fine steps went round a boss in
@@ -40,6 +47,12 @@ the GitHub release takes its notes from it, so every release needs its section b
 - **3D roughing no longer plunges into a closed pocket** (#653). After a plunge into solid stock every cut
   is over the Load limit, so with **Entry** at Plunge it marked the floor and left the pocket, or cut part
   of it at full width at the fine steps. Now it leaves such a pocket alone. Helix and Ramp clear it
+
+### Fixes
+
+- **A row selected on an operation's Geometry tab stays highlighted on the model** (#665). Its edges or
+  faces lit up only while the mouse button was down. They now stay lit while the row is selected, several
+  rows included, until you click elsewhere or open another tab or operation
 
 ## 0.6.0
 

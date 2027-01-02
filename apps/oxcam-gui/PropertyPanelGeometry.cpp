@@ -41,6 +41,7 @@
 #include <QFormLayout>
 #include <QGuiApplication>
 #include <QHBoxLayout>
+#include <QItemSelectionModel>
 #include <QLabel>
 #include <QListWidget>
 #include <QMessageBox>
@@ -527,15 +528,42 @@ void PropertyPanel::buildGeometry(QFormLayout* form, const document::Operation& 
             }
         }
     });
-    // Rows show their faces and edges selected in the view.
-    connect(list, &QListWidget::itemSelectionChanged, this, [this, list, op] {
+    // The rows selected show their faces and edges in the view for as long as they are (#665).
+    const auto showRows = [this, list, op] {
         std::vector<document::ShapeRef> shown;
         for (const QListWidgetItem* item : list->selectedItems()) {
             for (const QVariant& row : item->data(Qt::UserRole).toList()) {
                 shown.push_back(op.geometry[static_cast<std::size_t>(row.toInt())]);
             }
         }
-        emit highlightShapes(shown);
+        setGeometryRows(shown);
+    };
+    // Built again (an edit, a new toolpath), the list has the same rows selected.
+    geometryList_ = list;
+    for (int k = 0; k < list->count(); ++k) {
+        QListWidgetItem* item = list->item(k);
+        const QVariantList rows = item->data(Qt::UserRole).toList();
+        if (!std::ranges::all_of(rows, [&](const QVariant& row) {
+                const document::ShapeRef& ref = op.geometry[static_cast<std::size_t>(row.toInt())];
+                return std::ranges::any_of(geometryRows_, [&](const document::ShapeRef& r) {
+                    return r.sameShape(ref) && r.contour == ref.contour;
+                });
+            })) {
+            continue;
+        }
+        if (!list->currentItem()) {
+            list->setCurrentItem(item, QItemSelectionModel::NoUpdate); // Shift selects from it
+        }
+        item->setSelected(true);
+    }
+    if (!geometryRows_.empty()) {
+        showRows();
+    }
+    connect(list, &QListWidget::itemSelectionChanged, this, [this, showRows] {
+        showRows();
+        if (!geometryRows_.empty()) {
+            emit viewSelectionDropped(); // only the rows' geometry stands out
+        }
     });
     QString title;
     QString help;
@@ -763,7 +791,7 @@ void PropertyPanel::startGeometryPick(const Uuid& id) {
     updatePicking();
     // Each click from here on adds an item or takes one out; what is selected in the view
     // already is not taken (#437): the view's selection goes.
-    emit highlightShapes({});
+    emit viewSelectionDropped();
     if (!modes.empty() && std::find(modes.begin(), modes.end(), pickMode_) == modes.end()) {
         pickMode_ = modes.front();
     }
@@ -1197,6 +1225,29 @@ void PropertyPanel::finishOpenContour() {
     if (pickMode_ == PickMode::OpenContour && geometryPick_) {
         emit pickPrompt(pickPromptFor(PickMode::OpenContour));
     }
+}
+
+bool PropertyPanel::keepsGeometryRows(const QWidget* target) const {
+    for (const QWidget* w = target; w; w = w->parentWidget()) {
+        if (w == geometryList_.data() || w == contourSettings_.data()) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void PropertyPanel::clearGeometryRows() {
+    if (geometryList_) {
+        geometryList_->clearSelection();
+    }
+}
+
+void PropertyPanel::setGeometryRows(const std::vector<document::ShapeRef>& shapes) {
+    if (shapes == geometryRows_) {
+        return;
+    }
+    geometryRows_ = shapes;
+    showHighlights();
 }
 
 void PropertyPanel::stopGeometryPick() {

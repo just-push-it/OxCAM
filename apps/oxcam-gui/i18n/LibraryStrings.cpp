@@ -101,7 +101,7 @@ static const char* const kLibraryStrings[] = {
     QT_TRANSLATE_NOOP("Strategies", "Inverse wear"),
     QT_TRANSLATE_NOOP("Strategies", "In control (G41/G42)"),
     QT_TRANSLATE_NOOP("Strategies", "Holding tabs"),
-    QT_TRANSLATE_NOOP("Strategies", "Bridges left uncut along each closed outline, so the part stays attached to the stock. The tool goes over them on the passes below their top, at the cut feed"),
+    QT_TRANSLATE_NOOP("Strategies", "Bridges left uncut along each closed outline, so the part stays attached to the stock. The tool goes over them on the passes below their top, at the cut feed, and straight down beside a square one at the plunge feed"),
     QT_TRANSLATE_NOOP("Strategies", "Tab placement"),
     QT_TRANSLATE_NOOP("Strategies", "By count: the same number of tabs on every outline. By spacing: the outline's length shared out evenly, about one tab per spacing"),
     QT_TRANSLATE_NOOP("Strategies", "By count"),

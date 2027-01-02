@@ -375,9 +375,12 @@ HeightsArea heightsArea(const Document& doc, const Setup& setup, const Operation
 // 107: 2D contours keep their leads off the whole part and start where they fit, cut the walls that
 // rise from a picked floor, start In control with a lead line, go down beside a square tab at the
 // plunge feed and cut straight walls exactly straight (#656, DL-0151)
-// 108: 3D roughing's passes are smooth: arcs tangent to one another, at the load limit (#653,
+// 109: a 2D contour cuts each outline to its own bottom with Bottom on the selected geometry, cuts
+// outlines inside one another each on its own side, and pocket walls with a radius at the foot from
+// inside (#661, DL-0153)
+// 110: 3D roughing's passes are smooth: arcs tangent to one another, at the load limit (#653,
 // DL-0093)
-inline constexpr int kToolpathRevision = 108;
+inline constexpr int kToolpathRevision = 110;
 
 /// The containment (strategies::kBoundaryToolKey) of an operation that machined outside its
 /// machining boundary, which is no longer offered (#373): none chosen yet. Generation refuses it.
@@ -510,7 +513,8 @@ OpenContourJoin joinOpenContour(const Document& doc, const Setup& setup,
                                 const std::vector<ShapeRef>& excluded, double tolerance);
 /// The side an open contour of these edges opens to, where the part is not (as automaticSide,
 /// at the middle of its longest segment): Left or Right, looking along ContourChain::path. Left
-/// when that cannot be told; automaticSide of the first edge when they close a loop.
+/// when that cannot be told. When they close a loop: automaticSide of the first edge, else the side
+/// the loop opens to (the foot of a wall with a radius below it).
 GeometrySide automaticContourSide(const Document& doc, const Setup& setup,
                                   const std::vector<ShapeRef>& item);
 

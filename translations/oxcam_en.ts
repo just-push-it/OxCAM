@@ -599,7 +599,7 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <source>Bridges left uncut along each closed outline, so the part stays attached to the stock. The tool goes over them on the passes below their top, at the cut feed</source>
+        <source>Bridges left uncut along each closed outline, so the part stays attached to the stock. The tool goes over them on the passes below their top, at the cut feed, and straight down beside a square one at the plunge feed</source>
         <translation type="unfinished"></translation>
     </message>
     <message>

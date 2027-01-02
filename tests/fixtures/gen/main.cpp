@@ -756,6 +756,30 @@ TopoDS_Shape contourBosses() {
     return s;
 }
 
+TopoDS_Shape contourFeet() {
+    using namespace contour_walls;
+    TopoDS_Shape s = cut(box(Vec3(0, 0, 0), Vec3(kLength, kWidth, kTop)),
+                         roundVerticalEdges(box(Vec3(kPocketX0, kPocketY0, kFloor),
+                                                Vec3(kPocketX1, kPocketY1, kTop + kOvershoot)),
+                                            kCornerRadius));
+    s = fuse(s, zCylinder(kIsland[0], kIsland[1], 2 * kFeetBossRadius, kFloor - 1.0, kTop));
+    // A radius at the foot of the pocket's walls and of the boss.
+    BRepFilletAPI_MakeFillet feet(s);
+    for (TopExp_Explorer ex(s, TopAbs_EDGE); ex.More(); ex.Next()) {
+        const TopoDS_Edge& edge = TopoDS::Edge(ex.Current());
+        bool foot = true;
+        for (TopExp_Explorer vx(edge, TopAbs_VERTEX); vx.More(); vx.Next()) {
+            foot =
+                foot && std::abs(BRep_Tool::Pnt(TopoDS::Vertex(vx.Current())).Z() - kFloor) < 1e-9;
+        }
+        if (foot) {
+            feet.Add(kFootRadius, edge);
+        }
+    }
+    return cut(feet.Shape(), zCylinder(kIsland[0], kIsland[1], 2 * kFeetBoreRadius, -kOvershoot,
+                                       kTop + kOvershoot));
+}
+
 TopoDS_Shape contourRooms() {
     using namespace contour_walls;
     const double top = kTop + kOvershoot;
@@ -1253,6 +1277,7 @@ int main(int argc, char** argv) {
         write(contourStep(), "contour_step.step");
         write(contourBosses(), "contour_bosses.step");
         write(contourRooms(), "contour_rooms.step");
+        write(contourFeet(), "contour_feet.step");
         write(steppedPockets(), "stepped_pockets.step");
         write(steppedShaft(), "shaft.step");
         write(filletPocket(), "fillet_pocket.step");
