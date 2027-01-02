@@ -563,7 +563,8 @@ becomes of it out of the result. An outline is given the direction of what it is
 outer one or a hole, unless it is a hairline thinner than the tolerance. Which way such a hairline
 runs is down to rounding and to arcs cut into chords, and there is next to nothing in it. Turning
 hairlines round moved the outlines beside them by 1e-6 mm, and a pass traced along those could then
-come out different for no reason.
+come out different for no reason. Where all outlines run the wrong way, hairlines or not, none is
+turned and the square runs the way they do. A thin outline on its own is not taken for a hole then.
 
 ## Sources
 

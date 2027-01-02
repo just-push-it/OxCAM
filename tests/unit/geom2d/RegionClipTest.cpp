@@ -191,6 +191,33 @@ TEST_CASE("offset takes a loop for what it is, whichever way it runs", "[geom2d]
     CHECK_THAT(inset, WithinAbs(9.0 * 9.0 - 8.0 - kPi * 0.25, 1e-3));
 }
 
+TEST_CASE("offset of loops that all run the wrong way", "[geom2d][clip]") {
+    // Nothing beside them runs the right way, so thin or not they are what they are in their
+    // region. These are thinner than the tolerance.
+    const auto thin = [](double y, bool clockwise) {
+        Polyline loop = Polyline::rectangle({0, y}, {10, y + 0.001});
+        if (clockwise) {
+            loop.reverse();
+        }
+        return Region{loop, {}};
+    };
+    for (const double delta : {0.0001, -0.0001, 0.02, 5.0}) {
+        INFO("offset by " << delta);
+        const double area = totalArea(offset({thin(0, false)}, delta));
+        REQUIRE(area > 0.0);
+        CHECK_THAT(totalArea(offset({thin(0, true)}, delta)), WithinAbs(area, 1e-6));
+        const Regions two = offset({thin(0, true), thin(20, true)}, delta);
+        CHECK(two.size() == 2);
+        CHECK_THAT(totalArea(two), WithinAbs(2.0 * area, 1e-6));
+    }
+
+    Region holed = square(0, 0, 10);
+    holed.outer.reverse();
+    holed.holes.push_back(Polyline::rectangle({4, 4}, {6, 6}));
+    const double inset = totalArea(offset({holed}, -0.5, {1e-4}));
+    CHECK_THAT(inset, WithinAbs(9.0 * 9.0 - 8.0 - kPi * 0.25, 1e-3));
+}
+
 TEST_CASE("offset keeps a long mitred corner and adds nothing of its own", "[geom2d][clip]") {
     // For Clipper2, offset() puts a square on top of the set and takes it out of the result again.
     const Regions spike{Region{Polyline::fromPoints({{-1, 0}, {1, 0}, {0, 10}}, true), {}}};
