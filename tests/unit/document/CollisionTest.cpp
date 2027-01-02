@@ -87,7 +87,8 @@ TEST_CASE("collision detection: the holder kept out of a deep narrow pocket",
     op.toolId = mill.id;
     op.presetId = mill.presets.front().id;
     op.geometry = {floor};
-    op.parameters = Json{{"multiple_step_downs", true}};
+    op.parameters =
+        Json{{"multiple_step_downs", true}, {"stock_to_leave_xy", 0.0}, {"stock_to_leave_z", 0.0}};
     op.presetOverrides = testing::stepDown(3.0);
     ::ocam::test::edit(doc).modify(
         "op", [&](Project& p) { p.findSetup(setupId)->operations.push_back(op); });

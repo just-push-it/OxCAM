@@ -76,8 +76,10 @@ std::map<std::string, std::vector<SettingsGroup>, std::less<>> buildLayouts() {
     // Milling, 2D.
     l["facing"] = {plain({"stock_to_leave", "multiple_step_downs", "pattern", "angle", "overrun"})};
     l["pocket2d"] = {stock({"stock_to_leave_xy", "stock_to_leave_z"}),
-                     levels({"multiple_step_downs"}), passes(with({"direction"}, kRest)),
-                     entry({"entry", "ramp_angle", "helix_radius"}), accuracy(kSmoothing)};
+                     levels({"multiple_step_downs", "order", "stay_down", "fine_step_down"}),
+                     passes(with({"direction"}, kRest)),
+                     entry({"entry", "ramp_angle", "helix_radius", "min_helix_radius"}),
+                     accuracy(kSmoothing)};
     l["contour2d"] = {
         stock({"stock_to_leave_xy", "stock_to_leave_z"}),
         levels({"multiple_step_downs"}),

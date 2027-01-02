@@ -382,7 +382,10 @@ HeightsArea heightsArea(const Document& doc, const Setup& setup, const Operation
 // DL-0093)
 // 111: 3D roughing no longer loses track of uncut stock when rounding reversed the outline of a
 // hairline sliver (#653, DL-0018)
-inline constexpr int kToolpathRevision = 111;
+// 112: a 2D pocket cuts out through its open sides and comes in there, goes over a face beside them
+// that was not picked only as far as the picked floor takes, and cuts up to walls with a radius or
+// chamfer at the foot; a bull nose leaves no ridge on its floor (#660, DL-0152)
+inline constexpr int kToolpathRevision = 112;
 
 /// The containment (strategies::kBoundaryToolKey) of an operation that machined outside its
 /// machining boundary, which is no longer offered (#373): none chosen yet. Generation refuses it.
@@ -434,6 +437,16 @@ struct EarlierDrillCycle {
 /// that was not Automatic. One whose holes cannot be told, which was refused anyway, drills.
 std::optional<EarlierDrillCycle> earlierDrillCycle(const Document& doc, const Setup& owner,
                                                    const Operation& op, CancelToken& cancel);
+
+/// What a 2D pocket of an earlier version has for "order" from reading its project until
+/// Document::open: it had no such choice. No operation of an open document has it.
+inline constexpr const char* kEarlierPocketOrder = "earlier";
+
+/// The order an earlier version cut a 2D pocket in (DL-0152), as "order" has it: by level where
+/// its floors are at one height, or cut to one; by pocket otherwise. None for an operation that has
+/// an order.
+std::optional<std::string> earlierPocketOrder(const Document& doc, const Setup& owner,
+                                              const Operation& op);
 
 /// The diameter a turning operation at a constant rpm (Constant surface speed off, or threading)
 /// shows its cutting speed at, next to its Spindle speed (#291): a thread's major diameter

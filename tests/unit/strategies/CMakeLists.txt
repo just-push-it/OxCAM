@@ -13,6 +13,7 @@ ocam_add_test(strategies
         LevelTracingTest.cpp
         MultiAxisTest.cpp
         PocketFloorsTest.cpp
+        PocketOpenTest.cpp
         PocketPropertyTest.cpp
         RotaryContourTest.cpp
         RotaryGrooveTest.cpp

@@ -19,6 +19,7 @@ ocam_add_library(cad
         src/EdgeFaces.cpp
         src/EdgePath.cpp
         src/Features.cpp
+        src/FloorRim.cpp
         src/MeshShape.cpp
         src/Model.cpp
         src/Primitives.cpp

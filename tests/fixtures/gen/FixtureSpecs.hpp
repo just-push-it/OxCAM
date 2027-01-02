@@ -166,6 +166,27 @@ inline constexpr double kNarrow = 4;
 inline constexpr Box kSlot{130, 20, 150, 20 + kNarrow, 23};
 } // namespace stepped_pockets
 
+/// open_pockets.step: a block with pockets and steps that run out of its sides, and some with a
+/// radius or a chamfer at the foot of their walls, each floor at its own height (#660).
+namespace open_pockets {
+inline constexpr double kLength = 240, kWidth = 120, kTop = 25;
+using Box = stepped_pockets::Box;
+inline constexpr Box kCorner{0, 0, 25, 30, 15};                  ///< At the corner x = 0, y = 0.
+inline constexpr Box kChannel{40, 0, 56, 120, 16};               ///< Open at both ends.
+inline constexpr Box kIsland{70, 0, 120, 50, 14};                ///< Open at y = 0.
+inline constexpr double kPost[2] = {95, 27}, kPostDiameter = 12; ///< To the top.
+inline constexpr Box kUpper{70, 75, 120, 120, 19};               ///< Open at y = 120,
+inline constexpr Box kLower{84, 90, 106, 120, 12};               ///< and the deeper part in it too.
+inline constexpr Box kFoot{135, 72, 175, 108, 13};   ///< Closed, kFootRadius round its foot.
+inline constexpr Box kFootOpen{135, 0, 175, 34, 11}; ///< Open at y = 0, kFootRadius round its foot.
+inline constexpr Box kChamfer{135, 44, 175, 62, 17}; ///< Closed, kChamferWidth x 45 at its foot.
+inline constexpr double kFootRadius = 3, kChamferWidth = 2;
+inline constexpr double kSplit =
+    kFoot.floor + 1; ///< open_pockets_split.step: its faces split here.
+inline constexpr Box kClosed{190, 30, 210, 90, 20};
+inline constexpr Box kStep{222, 0, 240, 120, 18}; ///< A wall at x = 222 only.
+} // namespace open_pockets
+
 /// corner_holes.step: a block with its vertical outside edges rounded and a pocket with rounded
 /// corners (the size of the blind hole), among real holes (#406): a blind hole, a through hole
 /// whose wall is two half cylinders, and a half hole through the block's front side (y = 0).

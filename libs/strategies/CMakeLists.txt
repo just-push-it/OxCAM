@@ -30,6 +30,7 @@ ocam_add_library(strategies
         src/Pencil.cpp
         src/Probing.cpp
         src/Pocket.cpp
+        src/PocketRoom.cpp
         src/SteepShallow.cpp
         src/Surface.cpp
         src/Trace.cpp

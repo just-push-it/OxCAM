@@ -115,7 +115,7 @@ The test runs 300 regions per CI run; 10,000 regions were run for phase 3 accept
 
 ## Known limitations
 
-- Pockets open to one side (steps) are not handled.
+- Pockets open to one side or more (steps, channels) are cut as DL-0152 has it.
 - There is no engagement control; that area is high-risk under the IP policy and deliberately
   out of scope.
 - Clean-up entries in nearly cleared areas may plunge on very short loops (onto the floor this

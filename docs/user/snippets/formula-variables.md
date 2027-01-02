@@ -62,8 +62,10 @@ An operation's formulas can use its own strategy's numeric parameters, by the na
 | `#live_c` | C held at | Settings | ° | On a lathe's face: the C position while X, Y and Z move. Across the part the tool's direction sets it. |
 | `#stock_to_leave_xy` | Radial stock to leave | Settings | mm or in | Material left on the walls for a later finishing operation |
 | `#stock_to_leave_z` | Axial stock to leave | Settings | mm or in | Material left on the floors for a later finishing operation |
+| `#fine_step_down` | Fine step down | Settings | mm or in |  |
 | `#ramp_angle` | Ramp angle | Settings | ° | Angle of the ramp or helix entry; the cutting preset's ramp angle when not set here |
 | `#helix_radius` | Helix radius | Settings | mm or in | Radius of the helical entry; while not set, 80% of the tool radius |
+| `#min_helix_radius` | Smallest helix radius | Settings | mm or in |  |
 | `#rest_resolution` | Rest detection resolution | Settings | mm or in | Ray spacing of the simulated in-process stock that finds the rest material: smaller finds thinner rest and takes longer; 0 = from the stock size |
 | `#rest_min_thickness` | Thinnest rest | Settings | mm or in | Rest material thinner than this is left alone, so the tool does not chase tiny leftovers |
 | `#smoothing_tolerance` | Smoothing tolerance | Settings | mm or in | How far the arcs and lines may stray from the moves they replace |

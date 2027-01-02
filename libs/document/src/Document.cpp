@@ -356,6 +356,14 @@ Document Document::open(const std::filesystem::path& path, CancelToken& cancel,
             drilling.push_back(op.id);
         }
     }
+    // And their 2D pockets go on cutting in the order they did (DL-0152).
+    for (const Uuid& id : drilling) {
+        Setup* setup = nullptr;
+        Operation* op = doc.project_.findOperation(id, &setup);
+        if (const auto order = earlierPocketOrder(doc, *setup, *op)) {
+            op->parameters["order"] = *order;
+        }
+    }
     std::string changed; // the names of those whose cuts change
     for (const Uuid& id : drilling) {
         Setup* setup = nullptr;

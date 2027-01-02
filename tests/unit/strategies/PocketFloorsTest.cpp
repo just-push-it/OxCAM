@@ -457,6 +457,7 @@ TEST_CASE("pocket floors: floors at one height are cut as one pocket",
     const Regions b{rect(40, 0, 70, 20)};
     PocketParams p;
     p.stepDown = 3.0;
+    p.order = PocketOrder::ByLevel;
     checkSameMoves(pocket({{a, -5.0, {}}, {b, -5.0, {}}}, 0.0, p, h.context()),
                    pocket(geom2d::unite(a, b, {0.002}), 0.0, -5.0, p, h.context()));
     CHECK_THROWS_AS(pocket(std::vector<PocketFloor>{}, 0.0, p, h.context()), Error);

@@ -8,6 +8,19 @@ the GitHub release takes its notes from it, so every release needs its section b
 
 ### Toolpath Changes
 
+- **2D pocket cuts out through the open sides of a pocket** (#660). A channel, a step or a pocket at a
+  corner is cut straight out to the edge of the stock, so the walls no longer end in rounded corners and
+  nothing is left across the opening. The tool comes in there too: down beside the stock at the
+  plunge feed, then in at the cutting feed, with no helix. Closed pockets keep the Entry set. Over a
+  face beside the floor that was not selected it goes only as far as the selected floor takes, half the
+  tool's diameter as a rule
+- **2D pocket cuts up to walls with a radius or chamfer at the foot** (#660). Every level used to stop
+  where the radius starts, which left a strip along the whole height of the wall. Closed pockets with
+  sharp-footed walls cut as before
+- **2D pocket leaves no ridge in the middle with a bull nose** (#660). Where two passes end up further
+  apart than the flat of the tool, it adds one between them on the floor. Flat end mills cut as before
+- **New 2D pockets leave 0.3 mm on the walls and the floor** (#660), since they are for roughing. Saved
+  projects keep what they had, including 0 where nothing was entered
 - **A 2D contour's leads stay off the rest of the part** (#656). They were checked against the outline
   being cut only, so around an island the lead-in could cut into the pocket's wall. With **Start point** on
   Automatic the cut now starts where the leads fit at the size you set. If they fit nowhere, or you picked
@@ -57,6 +70,24 @@ the GitHub release takes its notes from it, so every release needs its section b
 - **A row selected on an operation's Geometry tab stays highlighted on the model** (#665). Its edges or
   faces lit up only while the mouse button was down. They now stay lit while the row is selected, several
   rows included, until you click elsewhere or open another tab or operation
+
+### Added
+
+- **Fine step down in a 2D pocket** (#660), off by default: after the last step down the tool works back
+  up a radius or chamfer at the foot of the wall in small steps, each one closer to the wall, so only
+  small stairs stay in the radius
+- **Order in a 2D pocket: By pocket or By level** (#660). By pocket finishes one pocket before the next.
+  By level cuts all of them at one height before going lower. New operations are By pocket, and saved ones
+  keep the order they had
+- **Smallest helix radius in a 2D pocket** (#660): where the helix does not fit, it shrinks down to this
+  instead of leaving the pocket uncut
+- **Stay down between levels in a 2D pocket** (#660), off by default: the tool goes on to the next level
+  without retracting where the way there is already cut
+
+### Fixed
+
+- **2D pocket warns when one of several pockets is too narrow for the tool** (#660). It said nothing when
+  another pocket at the same height did fit
 
 ## 0.6.0
 

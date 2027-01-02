@@ -414,15 +414,24 @@ std::vector<StrategyInfo> buildStrategies() {
     all.push_back(
         {"pocket2d",
          "2D pocket",
-         {length("stock_to_leave_xy", "Radial stock to leave", 0.0, 0.0, 100.0, kLeaveWalls),
-          length("stock_to_leave_z", "Axial stock to leave", 0.0, 0.0, 100.0, kLeaveFloors),
+         {length("stock_to_leave_xy", "Radial stock to leave", 0.3, 0.0, 100.0, kLeaveWalls),
+          length("stock_to_leave_z", "Axial stock to leave", 0.3, 0.0, 100.0, kLeaveFloors),
           multipleStepDowns(),
+          choice("order", "Order", {{"pocket", "By pocket"}, {"level", "By level"}}, "pocket"),
+          when(flag("stay_down", "Stay down between levels", false),
+               std::string(kMultipleStepDownsKey), {"on"}),
+          length("fine_step_down", "Fine step down", 0.0, 0.0, 1000.0),
           choice("entry", "Entry",
                  {{"helix", "Helix (circular)"}, {"ramp", "Ramp along path"}, {"plunge", "Plunge"}},
                  "helix", kEntry),
           when(angle("ramp_angle", "Ramp angle", 2.0, 0.1, 45.0, kRampAngle), "entry",
                {"ramp", "helix"}),
           when(fromTool(length("helix_radius", "Helix radius", 0.0, 0.01, 1000.0, kHelixRadius),
+                        [](const tooling::Tool& t) {
+                            return kHelixRadiusShare * 0.5 * toolDiameter(t);
+                        }),
+               "entry", {"helix"}),
+          when(fromTool(length("min_helix_radius", "Smallest helix radius", 0.0, 0.01, 1000.0),
                         [](const tooling::Tool& t) {
                             return kHelixRadiusShare * 0.5 * toolDiameter(t);
                         }),
@@ -2018,6 +2027,13 @@ PocketParams pocketParams(const Json& values, const tooling::Tool& tool,
     if (r.isSet("helix_radius")) {
         p.helixRadius = r.number("helix_radius");
     }
+    p.minHelixRadius = r.isSet("min_helix_radius")
+                           ? r.number("min_helix_radius")
+                           : r.info().find("min_helix_radius")->toolDefault(tool);
+    p.order = r.choice("order") == "level" ? PocketOrder::ByLevel : PocketOrder::ByPocket;
+    p.stayDown = r.flag("stay_down");
+    p.fineStepDown = r.number("fine_step_down");
+    p.clearRidges = true;
     p.direction =
         r.choice("direction") == "conventional" ? CutDirection::Conventional : CutDirection::Climb;
     return p;

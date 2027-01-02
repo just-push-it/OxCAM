@@ -106,7 +106,6 @@ None.
 
 - An island lower than the floor next to it is kept out of over its whole height unless its top
   is picked too, as with one floor.
-- The fillet at the foot of a wall is left, as with one floor: finish it with a 3D operation.
-- A side where the pocket runs out of the part is a wall like the others, as with one floor: the
-  tool does not go past it, so its two corners keep the tool's radius.
+- Since DL-0152 sides where the pocket runs out of the part are cut through, walls with a radius at
+  the foot are cut up to, and the order is a setting.
 - Plunge roughing still takes floors at one height.

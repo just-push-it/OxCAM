@@ -61,7 +61,7 @@ struct Fixture {
             op.type = "pocket2d";
             op.toolId = tool.id;
             op.presetId = tool.presets.front().id;
-            op.parameters = Json::object();
+            op.parameters = Json{{"stock_to_leave_xy", 0.0}, {"stock_to_leave_z", 0.0}};
             opId = op.id;
             s.operations.push_back(op);
         });
@@ -127,7 +127,7 @@ TEST_CASE("a 2D pocket cuts each picked floor to its own height (#510)",
 
     for (const bool steps : {false, true}) {
         f.edit([&](Operation& op) {
-            op.parameters = Json{{"multiple_step_downs", steps}};
+            op.parameters["multiple_step_downs"] = steps;
             op.presetOverrides = testing::stepDown(4.0);
         });
         INFO("multiple step downs " << steps);

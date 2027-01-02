@@ -189,10 +189,12 @@ TEST_CASE("a pocket clears over a hole going down from its floor, round an islan
             toolpath::Toolpath tp;
             REQUIRE(f.generate(type, floor, std::nullopt, nullptr, &tp).empty());
             const Transform3 toModel = f.toModel();
+            // What each leaves on the floor by default.
+            const double cutZ = kFloor + (std::string(type) == "pocket2d" ? 0.3 : 0.0);
             double nearest = std::numeric_limits<double>::infinity();
             for (const toolpath::Move& m : tp.moves) {
                 const Vec3 p = toModel * m.end;
-                if (m.kind != toolpath::MoveKind::Rapid && std::abs(p.z() - kFloor) < 1e-3) {
+                if (m.kind != toolpath::MoveKind::Rapid && std::abs(p.z() - cutZ) < 1e-3) {
                     nearest =
                         std::min(nearest, (p.head<2>() - Vec2(kSlotHole[0], kSlotHole[1])).norm());
                 }
