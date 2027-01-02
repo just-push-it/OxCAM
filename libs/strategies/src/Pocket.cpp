@@ -1032,6 +1032,15 @@ struct LevelsPlan {
     Regions deeper; ///< Floors below the lowest level, cleared later.
 };
 
+/// The room at every level, from the lowest up (PocketRoom::at).
+void workOutRooms(const LevelsPlan& plan) {
+    if (plan.room) {
+        for (auto z = plan.levels.rbegin(); z != plan.levels.rend(); ++z) {
+            (void)plan.room->at(*z);
+        }
+    }
+}
+
 /// Where the tool has been at a height: what stood over there is gone.
 struct ClearedAt {
     double z = 0.0;
@@ -1967,6 +1976,7 @@ private:
         plan->tree =
             buildLoopTree(plan->allowed, p_.stepoverRatio * 2.0 * r,
                           p_.direction == CutDirection::Climb, ctx_.chordTolerance, ctx_.cancel);
+        workOutRooms(*plan);
         plan->topZ = pocket.top.z;
         plan->aboveTop = pocket.top.restAbove;
         for (const std::size_t k : job.deeper) {
@@ -2084,6 +2094,7 @@ toolpath::Toolpath pocketOn(const Regions& pocketArea, double topZ, double botto
         tp.warnings.push_back("nothing to cut: the pocket top is at or below its floor");
         return tp;
     }
+    workOutRooms(plan);
     plan.topZ = topZ;
     plan.aboveTop = std::numeric_limits<double>::infinity();
     tp.start.head<2>() = startOf(plan, p, ctx);

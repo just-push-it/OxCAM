@@ -12,8 +12,10 @@
 #include <ocam/geom2d/PathOps.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
+#include <iterator>
 #include <limits>
 #include <numeric>
 
@@ -27,6 +29,7 @@ using geom2d::Regions;
 constexpr double kSlack = 0.01;      ///< Two tracings of one edge lie closer [mm].
 constexpr double kPastStock = 0.1;   ///< Of the tool's diameter: how far the centre goes past it.
 constexpr double kBesideStock = 1.0; ///< Between the tool and the stock where it goes down [mm].
+constexpr double kOn = 2.0 * kSlack; ///< From an edge, to be on it.
 
 double cross(const Vec2& a, const Vec2& b) {
     return a.x() * b.y() - a.y() * b.x();
@@ -194,9 +197,9 @@ Vec2 directionAt(const std::vector<Vec2>& path) {
     return Vec2::Zero();
 }
 
+/// The open runs of an outline, and in `walls` (when given) what is between them.
 std::vector<OpenRun> openRuns(const Polyline& outline, const std::vector<std::vector<Vec2>>& open,
-                              double tol) {
-    constexpr double kOn = 2.0 * kSlack; ///< On an open edge.
+                              double tol, std::vector<std::vector<Vec2>>* walls = nullptr) {
     constexpr double kShort = 0.05;      ///< A run shorter than this is none.
     const std::vector<Vec2> corners = outline.discretize(tol);
     // The outline with a point wherever an open edge ends on it.
@@ -288,6 +291,13 @@ std::vector<OpenRun> openRuns(const Polyline& outline, const std::vector<std::ve
         run.wallIn = -directionAt(before);
         run.wallOut = directionAt(after);
         runs.push_back(std::move(run));
+        if (walls) {
+            walls->push_back(std::move(after));
+        }
+    }
+    if (walls && runs.empty()) {
+        walls->push_back(pts);
+        walls->back().push_back(pts.front());
     }
     return runs;
 }
@@ -360,6 +370,158 @@ std::vector<Vec2> beyond(const OpenRun& run, double reach, double far) {
     return polygon;
 }
 
+bool anyContains(const Regions& area, const Vec2& q, double tol) {
+    return std::any_of(area.begin(), area.end(),
+                       [&](const Region& region) { return region.contains(q, tol); });
+}
+
+/// A pocket's open sides, told apart by what the part has beside them.
+struct OpenSides {
+    std::vector<std::vector<Vec2>> faces; ///< With one of the `faces` beside them.
+    std::vector<std::vector<Vec2>> none;  ///< With none, or one narrower than the tool's radius.
+};
+
+/// The open runs of `area`'s outlines, split where the faces beside them (`faces`, seen from above)
+/// begin and end.
+OpenSides sidesOf(const Regions& area, const std::vector<std::vector<Vec2>>& open,
+                  const Regions& faces, double toolRadius, double tol) {
+    const auto hasFace = [&](const Vec2& q, const Vec2& out) {
+        const double first = std::min(0.05, 0.1 * toolRadius);
+        const double last = toolRadius - 2.0 * kOn;
+        for (int k = 0; k <= 8; ++k) {
+            if (!anyContains(faces, q + out * (first + (last - first) * k / 8.0), tol)) {
+                return false;
+            }
+        }
+        return true;
+    };
+    OpenSides sides;
+    for (const Region& region : area) {
+        for (OpenRun& run : openRuns(region.outer, open, tol)) {
+            if (run.closed) {
+                run.points.push_back(run.points.front());
+            }
+            struct Piece {
+                bool face;
+                std::vector<Vec2> line;
+                double length;
+            };
+            std::vector<Piece> pieces;
+            const auto add = [&](const Vec2& from, const Vec2& to, bool face) {
+                if (pieces.empty() || pieces.back().face != face) {
+                    pieces.push_back({face, {from}, 0.0});
+                }
+                pieces.back().line.push_back(to);
+                pieces.back().length += (to - from).norm();
+            };
+            for (std::size_t k = 0; k + 1 < run.points.size(); ++k) {
+                const Vec2& a = run.points[k];
+                const Vec2 d = run.points[k + 1] - a;
+                const double length = d.norm();
+                if (length < 1e-9) {
+                    continue;
+                }
+                const Vec2 out = Vec2(d.y(), -d.x()) / length;
+                const int n =
+                    std::max(1, static_cast<int>(std::ceil(length / (0.125 * toolRadius))));
+                double from = 0.0;
+                bool now = hasFace(a + d * (0.5 / n), out);
+                for (int j = 1; j < n; ++j) {
+                    const bool next = hasFace(a + d * ((j + 0.5) / n), out);
+                    if (next == now) {
+                        continue;
+                    }
+                    double low = (j - 0.5) / n;
+                    double high = (j + 0.5) / n;
+                    while ((high - low) * length > 1e-3) {
+                        const double middle = 0.5 * (low + high);
+                        (hasFace(a + d * middle, out) == now ? low : high) = middle;
+                    }
+                    add(a + d * from, a + d * high, now);
+                    from = high;
+                    now = next;
+                }
+                add(a + d * from, run.points[k + 1], now);
+            }
+            // One too short to tell (the corner of an outline is a little round) goes with the
+            // one before it, the first ones with the one after them.
+            constexpr double kTells = 0.1;
+            const auto sure = std::find_if(pieces.begin(), pieces.end(),
+                                           [](const Piece& piece) { return piece.length > kTells; });
+            if (sure == pieces.end()) {
+                continue;
+            }
+            bool face = sure->face;
+            for (const Piece& piece : pieces) {
+                const bool before = face;
+                face = piece.length > kTells ? piece.face : face;
+                auto& lines = face ? sides.faces : sides.none;
+                if (&piece == &pieces.front() || face != before) {
+                    lines.push_back(piece.line);
+                } else {
+                    lines.back().insert(lines.back().end(), piece.line.begin() + 1,
+                                        piece.line.end());
+                }
+            }
+        }
+    }
+    return sides;
+}
+
+/// What the tool's centre goes over as it runs along a wall, `reach` from it, as far as the wall
+/// itself goes: a strip kAlongWall wide. `wall` has the pocket on its left.
+void addAlongWall(const std::vector<Vec2>& wall, double reach, const OpenSides& sides,
+                  std::vector<std::vector<Vec2>>& polygons) {
+    constexpr double kAlongWall = 0.05;
+    const double far = reach + kAlongWall;
+    // A little round corner at either end points elsewhere than the wall.
+    constexpr double kTells = 0.05;
+    const auto trimmed = [&](auto from, auto to) {
+        std::size_t skip = 0;
+        double gone = 0.0;
+        for (auto next = std::next(from); next != to; ++from, ++next, ++skip) {
+            const double length = (*next - *from).norm();
+            if (length >= kTells) {
+                return skip;
+            }
+            gone += length;
+            if (gone > 2.0 * kTells) {
+                break;
+            }
+        }
+        return std::size_t{0}; // a curve
+    };
+    const std::size_t first = trimmed(wall.begin(), wall.end());
+    const std::size_t last = wall.size() - 1 - trimmed(wall.rbegin(), wall.rend());
+    std::optional<Vec2> before;
+    for (std::size_t k = first; k < last; ++k) {
+        const Vec2 d = wall[k + 1] - wall[k];
+        const double length = d.norm();
+        if (length < 1e-9) {
+            continue;
+        }
+        const Vec2 in = Vec2(-d.y(), d.x()) / length;
+        // Only near the sides it is for.
+        if (distanceTo(sides.faces, wall[k] + 0.5 * d) - 0.5 * length > 2.0 * far) {
+            before.reset();
+            continue;
+        }
+        const double turn = before ? std::atan2(cross(*before, in), before->dot(in)) : 0.0;
+        if (turn < -1e-6) { // round a corner that sticks into the pocket
+            const int n = static_cast<int>(std::ceil(-turn / (kPi / 36.0)));
+            const double out = far / std::cos(0.5 * turn / n);
+            std::vector<Vec2> fan{wall[k], wall[k] + *before * far};
+            for (int j = 0; j < n; ++j) {
+                fan.push_back(wall[k] + turned(*before, turn * (j + 0.5) / n) * out);
+            }
+            fan.push_back(wall[k] + in * far);
+            polygons.push_back(std::move(fan));
+        }
+        polygons.push_back({wall[k], wall[k + 1], wall[k + 1] + in * far, wall[k] + in * far});
+        before = in;
+    }
+}
+
 /// Whether straight moves stay in an area.
 class Inside {
 public:
@@ -393,8 +555,7 @@ public:
             }
         }
         const auto in = [&](const Vec2& q) {
-            return std::any_of(area_.begin(), area_.end(),
-                               [&](const Region& region) { return region.contains(q, tol_); });
+            return anyContains(area_, q, tol_);
         };
         return in(a) && in(b) && in(0.5 * (a + b));
     }
@@ -418,6 +579,19 @@ Regions uniteAcrossSharedEdges(const Regions& a, const Regions& b, double slack,
     const Regions seam = geom2d::intersect(grownRest(a, b), grownRest(b, a), clip);
     return seam.empty() ? out : geom2d::unite(out, seam, clip);
 }
+
+namespace {
+
+/// None for a shape without a known bottom: as if it were flat.
+std::optional<Cutter> cutterOf(const tooling::Tool& tool) {
+    try {
+        return Cutter(tool);
+    } catch (const Error&) {
+        return std::nullopt;
+    }
+}
+
+} // namespace
 
 PocketRoom::PocketRoom(const std::vector<const PocketFloor*>& floors, const Regions& opening,
                        const PocketParams& p, const Context& ctx)
@@ -466,11 +640,107 @@ PocketRoom::PocketRoom(const std::vector<const PocketFloor*>& floors, const Regi
         }
         overhang_.push_back(opened(united(over, clip_), clip_));
     }
+    flat_ = r_;
+    if (const auto cutter = cutterOf(ctx.tool)) {
+        flat_ = std::min(r_, cutter->flatRadius());
+    }
     if (!open_.empty()) {
         // The tool can be there with its edge kBesideStock off the stock.
         around_ = geom2d::offset(p_.stockOutline, 2.0 * r_ + p_.stockToLeaveXY + 2.0 * kBesideStock,
                                  clip_);
+        pickedOpen_ = open_;
+        findOthersFeet();
     }
+}
+
+void PocketRoom::findOthersFeet() {
+    if (!p_.part || feet_.empty()) {
+        return;
+    }
+    Regions plan;
+    std::vector<double> heights; // of the floors the feet rise from
+    for (const PocketFloor::Foot& foot : feet_) {
+        plan = geom2d::unite(plan, planBelow(foot.mesh, foot.top, clip_), clip_);
+        const double z = foot.mesh.bounds().min.z();
+        if (!foot.wall && std::none_of(heights.begin(), heights.end(),
+                                       [&](double h) { return std::abs(h - z) < 1e-3; })) {
+            heights.push_back(z);
+        }
+    }
+    const double tol = ctx_.chordTolerance;
+    const double step = 0.25 * r_;
+    const double back = 0.25 * r_; // the foot is level where it starts
+    std::vector<std::vector<Vec2>> polygons;
+    for (const double z : heights) {
+        const Regions above = partAbove(z + 1e-4);
+        const Regions level =
+            opened(geom2d::subtract(geom2d::subtract(partAbove(z - 1e-4), above, clip_),
+                                    uniteAcrossSharedEdges(opening_, above, kSlack, clip_), clip_),
+                   clip_);
+        // Straight out from each edge of a level face that a foot rises from, over the foot and the
+        // wall on it.
+        const auto along = [&](const Polyline& loop) {
+            const std::vector<Vec2> pts = loop.discretize(tol);
+            std::optional<Vec2> before;
+            double width = 0.0;
+            const auto end = [&](const Vec2& at, const Vec2& out, double w) {
+                pickedOpen_.push_back({at - out * back, at + out * w});
+            };
+            Vec2 last = Vec2::Zero();
+            for (std::size_t k = 0; k < pts.size(); ++k) {
+                const Vec2 d = pts[(k + 1) % pts.size()] - pts[k];
+                const double length = d.norm();
+                if (length < 1e-9) {
+                    continue;
+                }
+                const Vec2 out = Vec2(d.y(), -d.x()) / length;
+                const int n = std::max(1, static_cast<int>(std::ceil(length / step)));
+                for (int j = 0; j < n; ++j) {
+                    const Vec2 a = pts[k] + d * (static_cast<double>(j) / n);
+                    const Vec2 b = pts[k] + d * (static_cast<double>(j + 1) / n);
+                    const Vec2 q = 0.5 * (a + b);
+                    double w = kOn;
+                    while (anyContains(plan, q + out * w, tol)) {
+                        w += 0.1;
+                    }
+                    if (w <= kOn || distanceTo(open_, q) < 2.0 * kOn) {
+                        if (before) {
+                            end(last, *before, width);
+                        }
+                        before.reset();
+                        continue;
+                    }
+                    if (!before) {
+                        end(a, out, w);
+                    } else if (const double turn =
+                                   std::atan2(cross(*before, out), before->dot(out));
+                               turn > 1e-6) {
+                        const int m = static_cast<int>(std::ceil(turn / (kPi / 36.0)));
+                        const double far = std::max(w, width) / std::cos(0.5 * turn / m);
+                        std::vector<Vec2> fan{a};
+                        for (int i = 0; i <= m; ++i) {
+                            fan.push_back(a + turned(*before, turn * i / m) * far);
+                        }
+                        polygons.push_back(std::move(fan));
+                    }
+                    polygons.push_back({a - out * back, b - out * back, b + out * w, a + out * w});
+                    before = out;
+                    width = w;
+                    last = b;
+                }
+            }
+            if (before) {
+                end(last, *before, width);
+            }
+        };
+        for (const Region& region : level) {
+            along(region.outer);
+            for (const Polyline& hole : region.holes) {
+                along(hole);
+            }
+        }
+    }
+    othersFeet_ = geom2d::subtract(united(polygons, clip_), opening_, clip_);
 }
 
 Regions PocketRoom::footPlan() const {
@@ -514,7 +784,8 @@ const Regions& PocketRoom::partAbove(double z) const {
     return partAbove_.emplace(z, std::move(out)).first->second;
 }
 
-Regions PocketRoom::outside(const Regions& inside) const {
+Regions PocketRoom::outside(const Regions& inside,
+                            const std::vector<std::vector<Vec2>>& open) const {
     geom2d::Aabb2 box;
     for (const Regions* regions : {&inside, &around_}) {
         for (const Region& region : *regions) {
@@ -524,7 +795,7 @@ Regions PocketRoom::outside(const Regions& inside) const {
     const double far = 2.0 * (box.max - box.min).norm();
     Regions out;
     for (const Region& region : inside) {
-        for (const OpenRun& run : openRuns(region.outer, open_, ctx_.chordTolerance)) {
+        for (const OpenRun& run : openRuns(region.outer, open, ctx_.chordTolerance)) {
             if (run.closed) {
                 return around_;
             }
@@ -555,17 +826,178 @@ PocketRoom::Area PocketRoom::areaAt(double z, double floorZ) const {
         }
     }
     area.all = area.inside;
+    if (!othersFeet_.empty()) {
+        area.inside = opened(geom2d::subtract(area.inside, othersFeet_, clip_), clip_);
+        // At the part's side a piece of them can be left that is no part of the pocket.
+        std::erase_if(area.inside, [&](const Region& piece) {
+            return geom2d::intersect(Regions{piece}, opening_, clip_).empty();
+        });
+    }
     if (!open_.empty()) {
         // Out over what the part has no higher than the bottom of the tool.
-        Regions beside = outside(area.inside);
+        Regions beside = outside(area.inside, pickedOpen_);
         beside = geom2d::subtract(
-            beside, opened(geom2d::subtract(partAbove(floorZ + 1e-3), area.inside, clip_), clip_),
+            beside, opened(geom2d::subtract(partAbove(floorZ + 1e-3), area.all, clip_), clip_),
             clip_);
         if (!beside.empty()) {
-            area.all = uniteAcrossSharedEdges(area.inside, beside, kSlack, clip_);
+            area.all = uniteAcrossSharedEdges(area.all, beside, kSlack, clip_);
         }
     }
     return area;
+}
+
+Regions PocketRoom::facesBeside(const Regions& inside, double floorZ) const {
+    if (!p_.part || p_.part->triangles.empty()) {
+        return {};
+    }
+    const Regions whole = partAbove(p_.part->bounds().min.z() - 1.0);
+    const Regions beside =
+        opened(geom2d::subtract(geom2d::subtract(whole, partAbove(floorZ + 1e-3), clip_),
+                                uniteAcrossSharedEdges(inside, partAbove(floorZ + 1e-3), kSlack,
+                                                       clip_),
+                                clip_),
+               clip_);
+    // A chamfer or a radius along the part's side is no face to keep to. What is wide enough keeps
+    // its corners.
+    const Regions wide =
+        geom2d::offset(geom2d::offset(beside, -0.5 * r_ + kOn, clip_), 0.75 * r_, clip_);
+    return geom2d::intersect(beside, wide, clip_);
+}
+
+void PocketRoom::keepToPicked(LevelRoom& room, const std::vector<Walls>& rings,
+                              double z) const {
+    const double floorZ = z - p_.stockToLeaveZ;
+    const Regions& floor = rings.front().inside;
+    const Regions faces = facesBeside(floor, floorZ);
+    if (faces.empty()) {
+        return;
+    }
+    const double tol = ctx_.chordTolerance;
+    const OpenSides sides = sidesOf(floor, pickedOpen_, faces, r_, tol);
+
+    // Over the picked floor, and past its edge where the tool follows a wall to the wall's end.
+    std::vector<std::vector<Vec2>> along;
+    std::vector<std::vector<Vec2>> past; // the same, straight on where a wall ends at another side
+    geom2d::Aabb2 box;
+    for (const Region& region : around_) {
+        box.extend(region.bounds());
+    }
+    const double far = (box.max - box.min).norm();
+    if (!sides.faces.empty()) {
+        for (const Walls& ring : rings) {
+            for (const Region& region : ring.inside) {
+                std::vector<std::vector<Vec2>> walls;
+                (void)openRuns(region.outer, pickedOpen_, tol, &walls);
+                for (const Polyline& hole : region.holes) {
+                    walls.push_back(hole.discretize(tol));
+                    walls.back().push_back(walls.back().front());
+                }
+                for (const std::vector<Vec2>& wall : walls) {
+                    addAlongWall(wall, ring.reach, sides, along);
+                }
+                for (const OpenRun& run : openRuns(region.outer, sides.none, tol)) {
+                    if (run.closed) {
+                        continue;
+                    }
+                    const Vec2& start = run.points.front();
+                    const Vec2& end = run.points.back();
+                    if (distanceTo(pickedOpen_, start - 0.1 * run.wallIn) > kOn) {
+                        addAlongWall({start, start + run.wallIn * far}, ring.reach, sides, past);
+                    }
+                    if (distanceTo(pickedOpen_, end + 0.1 * run.wallOut) > kOn) {
+                        addAlongWall({end - run.wallOut * far, end}, ring.reach, sides, past);
+                    }
+                }
+            }
+        }
+    }
+    Regions centres = geom2d::intersect(room.wide, floor, clip_);
+    const Regions narrow = coveredFromWall(room.wide, rings.front(), sides.faces);
+    if (!narrow.empty()) {
+        centres = geom2d::subtract(centres, narrow, clip_);
+    }
+    centres = geom2d::unite(centres, geom2d::intersect(room.wide, united(along, clip_), clip_),
+                            clip_);
+
+    // On out through the other sides, off the faces but for what the tool has gone over by then.
+    Regions out = outside(floor, sides.none);
+    if (!past.empty()) {
+        out = uniteAcrossSharedEdges(out, geom2d::intersect(united(past, clip_), around_, clip_),
+                                     kSlack, clip_);
+    }
+    const Regions uncut =
+        opened(geom2d::subtract(faces, geom2d::offset(centres, r_, clip_), clip_), clip_);
+    out = geom2d::subtract(out, geom2d::offset(uncut, r_ - kOn, clip_), clip_);
+    out = geom2d::intersect(out, room.wide, clip_);
+    const Regions all = std::move(room.wide);
+    room.wide = out.empty() ? std::move(centres)
+                            : uniteAcrossSharedEdges(centres, out, kSlack, clip_);
+    // Wherever it goes lower down: where a wall with a foot ends, that is further along at each
+    // height, and the tool goes down over what the level above has cleared.
+    if (const auto next = levels_.lower_bound(z); next != levels_.begin()) {
+        room.wide = geom2d::unite(
+            room.wide, geom2d::intersect(std::prev(next)->second.wide, all, clip_), clip_);
+    }
+}
+
+Regions PocketRoom::coveredFromWall(const Regions& wide, const Walls& ring,
+                                    const std::vector<std::vector<Vec2>>& sides) const {
+    const double most = ring.reach + flat_ - kOn;
+    const Regions near = geom2d::offset(wide, kOn, clip_);
+    std::vector<std::pair<Vec2, Vec2>> edges;
+    for (const Region& region : ring.inside) {
+        const auto add = [&](const Polyline& loop) {
+            const std::vector<Vec2> pts = loop.discretize(ctx_.chordTolerance);
+            for (std::size_t k = 0; k < pts.size(); ++k) {
+                edges.emplace_back(pts[k], pts[(k + 1) % pts.size()]);
+            }
+        };
+        add(region.outer);
+        for (const Polyline& hole : region.holes) {
+            add(hole);
+        }
+    }
+    std::vector<std::vector<Vec2>> out;
+    for (const std::vector<Vec2>& side : sides) {
+        for (std::size_t k = 0; k + 1 < side.size(); ++k) {
+            const Vec2 d = side[k + 1] - side[k];
+            const double length = d.norm();
+            if (length < 1e-9) {
+                continue;
+            }
+            const Vec2 in = Vec2(-d.y(), d.x()) / length;
+            const int n = std::max(1, static_cast<int>(std::ceil(length / (0.125 * r_))));
+            for (int j = 0; j < n; ++j) {
+                const Vec2 a = side[k] + d * (static_cast<double>(j) / n);
+                const Vec2 b = side[k] + d * (static_cast<double>(j + 1) / n);
+                const Vec2 q = 0.5 * (a + b);
+                double across = std::numeric_limits<double>::infinity();
+                Vec2 along = Vec2::Zero();
+                for (const auto& [from, to] : edges) {
+                    const Vec2 e = to - from;
+                    const double denom = cross(in, e);
+                    if (std::abs(denom) < 1e-15) {
+                        continue;
+                    }
+                    const double t = cross(from - q, e) / denom;
+                    const double u = cross(from - q, in) / denom;
+                    if (t > kOn && t < across && u >= 0.0 && u <= 1.0) {
+                        across = t;
+                        along = e.normalized();
+                    }
+                }
+                if (across > most || std::abs(along.dot(in)) > 0.5 ||
+                    distanceTo(pickedOpen_, q + in * across) < kOn) {
+                    continue; // none near, or one that runs off at more than 30 degrees
+                }
+                const Vec2 centre = q + in * across + Vec2(-along.y(), along.x()) * ring.reach;
+                if (anyContains(near, centre, ctx_.chordTolerance)) {
+                    out.push_back({a - in * kOn, b - in * kOn, b + in * across, a + in * across});
+                }
+            }
+        }
+    }
+    return united(out, clip_);
 }
 
 const LevelRoom& PocketRoom::at(double z) const {
@@ -584,14 +1016,9 @@ LevelRoom PocketRoom::roomAt(double z) const {
     std::vector<Ring> rings;
     const double toTop = feet_.empty() ? 0.0 : feetTop_ - floorZ;
     if (toTop > 1e-6) {
-        std::optional<Cutter> cutter;
-        try {
-            cutter.emplace(ctx_.tool);
-        } catch (const Error&) {
-            // A shape without a known bottom: as if it were flat.
-        }
-        if (cutter && cutter->flatRadius() < r_ - 1e-9) {
-            const double flat = cutter->flatRadius();
+        const std::optional<Cutter> cutter = cutterOf(ctx_.tool);
+        if (cutter && flat_ < r_ - 1e-9) {
+            const double flat = flat_;
             const double corner = r_ - flat;
             const double step = std::sqrt(8.0 * ctx_.chordTolerance / corner);
             const int n = std::max(4, static_cast<int>(std::ceil(0.5 * kPi / step)));
@@ -621,7 +1048,7 @@ LevelRoom PocketRoom::roomAt(double z) const {
         }
     };
     Regions inner; // without the open sides
-    Regions lowest;
+    std::vector<Walls> walls;
     for (std::size_t k = 0; k < rings.size(); ++k) {
         ctx_.cancel.throwIfCancelled();
         const Area area = areaAt(floorZ + rings[k].height, floorZ);
@@ -632,9 +1059,7 @@ LevelRoom PocketRoom::roomAt(double z) const {
             const Regions in = geom2d::offset(area.inside, off, clip_);
             inner = k == 0 ? in : geom2d::intersect(inner, in, clip_);
         }
-        if (k == 0) {
-            lowest = area.inside;
-        }
+        walls.push_back({area.inside, -off});
     }
     if (open_.empty()) {
         room.centres = std::move(room.wide);
@@ -645,6 +1070,8 @@ LevelRoom PocketRoom::roomAt(double z) const {
         }
         return room;
     }
+    const Regions& lowest = walls.front().inside;
+    keepToPicked(room, walls, z);
     const Regions stock = geom2d::offset(p_.stockOutline, kPastStock * 2.0 * r_, clip_);
     room.centres =
         geom2d::intersect(room.wide, uniteAcrossSharedEdges(lowest, stock, kSlack, clip_), clip_);

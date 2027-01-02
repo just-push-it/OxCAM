@@ -38,6 +38,8 @@ public:
     /// stock to leave at every height.
     bool plain() const { return open_.empty() && feet_.empty(); }
 
+    /// The levels of one pocket are asked for from the lowest up: each takes in where the tool goes
+    /// below it.
     const LevelRoom& at(double z) const;
 
     /// The top of the highest radius or chamfer at the foot of the walls (-infinity: none), and
@@ -54,17 +56,43 @@ private:
     };
     LevelRoom roomAt(double z) const;
     Area areaAt(double z, double floorZ) const;
-    geom2d::Regions outside(const geom2d::Regions& inside) const;
+    /// Everything beside `inside` across the `open` runs of its outlines.
+    geom2d::Regions outside(const geom2d::Regions& inside,
+                            const std::vector<std::vector<Vec2>>& open) const;
+
+    /// The pocket at the height of one ring of the tool's bottom, and how far that keeps the centre
+    /// from its walls.
+    struct Walls {
+        geom2d::Regions inside;
+        double reach = 0.0;
+    };
+    /// Takes off `room.wide` what goes over faces beside the pocket that were not picked, but for
+    /// what it takes to cut the picked floor up to their edge.
+    void keepToPicked(LevelRoom& room, const std::vector<Walls>& rings, double z) const;
+    /// Finds `othersFeet_`.
+    void findOthersFeet();
+    /// The faces of the part beside `inside`, level with it or lower, seen from above: those as
+    /// wide as the tool's radius.
+    geom2d::Regions facesBeside(const geom2d::Regions& inside, double floorZ) const;
+    /// Along `sides`, where the tool following the wall across from one goes over the edge: from
+    /// the edge to that wall.
+    geom2d::Regions coveredFromWall(const geom2d::Regions& wide, const Walls& ring,
+                                    const std::vector<std::vector<Vec2>>& sides) const;
     const geom2d::Regions& partAbove(double z) const;
 
     const PocketParams& p_;
     const Context& ctx_;
     geom2d::ClipOptions clip_;
     double r_ = 0.0;
+    double flat_ = 0.0; ///< The radius of the flat under the tool.
     geom2d::Regions opening_;
     std::vector<std::vector<Vec2>> open_;
     std::vector<PocketFloor::Foot> feet_; ///< Their plan under an overhang taken off.
     std::vector<geom2d::Regions> overhang_;
+    /// What of the feet rises from a face level with the floor that was not picked, seen from above,
+    /// and the open sides of the pocket without it.
+    geom2d::Regions othersFeet_;
+    std::vector<std::vector<Vec2>> pickedOpen_;
     double feetTop_ = 0.0;
     double footTop_ = 0.0;
     geom2d::Regions around_; ///< The stock, and the room for the tool beside it.
