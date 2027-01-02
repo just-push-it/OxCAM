@@ -6563,8 +6563,17 @@ std::optional<std::string> earlierPocketOrder(const Document& doc, const Setup& 
     double high = -low;
     for (const ShapeRef& ref : op.geometry) {
         if (const ModelEntry* entry = doc.project().findModel(ref.modelId)) {
-            // A floor is flat and square to the tool: any of its points is at its height.
-            const double z = (modelToWcs(*entry, setup) * ref.signature.centroid).z();
+            // The face as it is now: a model replaced by one that is a little different keeps the
+            // signature it was picked with. A floor is flat and square to the tool, so any of its
+            // points is at its height.
+            cad::ShapeSignature face = ref.signature;
+            if (const cad::Model* model = doc.model(ref.modelId)) {
+                if (const auto index =
+                        cad::matchSubShape(*model, ref.type, ref.signature, ref.index)) {
+                    face = cad::signatureOf(*model, ref.type, *index);
+                }
+            }
+            const double z = (modelToWcs(*entry, setup) * face.centroid).z();
             low = std::min(low, z);
             high = std::max(high, z);
         }

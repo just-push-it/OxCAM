@@ -375,6 +375,17 @@ TEST_CASE("2D pockets of earlier projects keep their allowances, helix and order
     SECTION("this version's own: nothing changes") {
         CHECK(reopened(f.doc, kProjectVersion).parameters == Json{{"helix_radius", 2.5}});
     }
+    SECTION("floors at one height since a model was replaced, by a little: by level") {
+        // Picked 0.001 mm apart; the file that replaced the second model has its floor level with
+        // the first, near enough to be the same face.
+        const Uuid other = ::ocam::test::edit(f.doc).importModel(
+            std::filesystem::path(OCAM_FIXTURE_DIR) / "open_pockets.step", f.cancel, f.progress);
+        ShapeRef moved = f.face(kIsland.floor);
+        moved.modelId = other;
+        moved.signature.centroid.z() += 0.001;
+        f.edit([&](Operation& op) { op.geometry = {f.face(kIsland.floor), moved}; });
+        CHECK(reopened(f.doc, 15).parameters.at("order") == "level");
+    }
     SECTION("one floor, or all of them to one height: by level") {
         f.pick({kFoot.floor});
         f.edit([](Operation& op) {
