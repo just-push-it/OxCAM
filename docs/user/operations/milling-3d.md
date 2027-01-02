@@ -201,8 +201,12 @@ to the next along the surface only where the link stays inside the boundary.
 Removes the bulk of the material around the part, level by level from the top down, and leaves an
 even allowance for finishing. Each level is cleared by following the remaining material with the
 tool's engagement held at that of a straight cut one stepover wide, so a 10 mm end mill at a 1 mm
-stepover never takes a full-width slot in a corner. The step down is the preset's ap, and the
-stepover is the **Load limit**.
+stepover never takes a full-width slot in a corner. The passes are arcs and straight lines that run
+into one another without corners. The step down is the preset's ap, and the stepover is the
+**Load limit**.
+
+In a gap hardly wider than the tool, stock that cannot be cut within the load limit stays. Take it
+with a smaller tool and [Rest machining](#rest-machining).
 
 The levels go from the **Top** height (the stock's top unless you set it) down to the **Bottom**
 height (the part's lowest point or the stock's bottom, whichever is higher).
@@ -224,7 +228,7 @@ outline.
 | **Pass along walls** | On | A last pass along the walls at the radial stock to leave, which takes what the clearing left on them. Off is faster, and leaves what the clearing left on the walls for a later operation. |
 | **Smallest piece** | 0.3 mm² | Pieces of material smaller than this are left uncut. A larger value means fewer lifts; a smaller one leaves less for the finishing tool. |
 | **Rest machining** | Off | See [Rest machining](#rest-machining). |
-| **Entry** | **Helix (circular)** | **Helix (circular)**, **Ramp along path** or **Plunge**. Plunge needs a centre-cutting tool or a pre-drilled hole. |
+| **Entry** | **Helix (circular)** | **Helix (circular)**, **Ramp along path** or **Plunge**. Plunge leaves a closed pocket uncut: after a plunge into solid stock every cut is over the Load limit. With rest machining on, the tool can still go down in a hole that is already there and clearly wider than the tool. |
 | **Ramp angle** | The preset's ramp angle, else 2° | Angle of the ramp or helix, 0.1° to 45°. Shown with Helix and Ramp. |
 | **Helix radius** | 80% of the tool radius | Radius of the helical entry. Shown with Helix. |
 | **Smallest helix radius** | 30% of the tool radius | Where the helix or ramp does not fit a closed area, it shrinks, down to this radius. An area too small for it is left uncut. Shown with Helix and Ramp. |

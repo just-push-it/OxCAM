@@ -12,7 +12,12 @@ ocam_add_library(strategies
         src/DropCutter.cpp
         src/EdgeBreak.cpp
         src/Clearing.cpp
+        src/DepthField.cpp
         src/EngagementClearing.cpp
+        src/LevelCutter.cpp
+        src/LevelStock.cpp
+        src/MaterialTracer.cpp
+        src/TangentPath.cpp
         src/Contour.cpp
         src/Drill.cpp
         src/Facing.cpp
@@ -40,6 +45,6 @@ ocam_add_library(strategies
     PRIVATE_DEPS
         TBB::tbb)
 
-# Debug traces (OCAM_CLEARING_DEBUG, OCAM_CE_WATCH) are for developers: the shipped build has
-# none, so nothing in the environment changes what a release program prints or does.
+# Debug traces (OCAM_CLEARING_DEBUG) are for developers: the shipped build has none, so nothing in
+# the environment changes what a release program prints or does.
 target_compile_definitions(ocam_strategies PRIVATE OCAM_DEV_TRACES=$<BOOL:${OCAM_DEV_TRACES}>)

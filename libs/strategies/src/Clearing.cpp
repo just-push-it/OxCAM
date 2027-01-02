@@ -243,7 +243,54 @@ void CellGrid::clearDisk(const Vec2& centre, double radius, std::vector<std::uin
     }
 }
 
-void CellGrid::restore(const std::vector<std::uint32_t>& cells) {
+void CellGrid::clearOn(const Vec2& from, const Vec2& centre, double radius,
+                       std::vector<std::uint32_t>* cleared) {
+    const double r2 = radius * radius;
+    const int j0 =
+        std::max(0, static_cast<int>(std::floor((centre.y() - radius - origin_.y()) / cell_)));
+    const int j1 =
+        std::min(ny_ - 1, static_cast<int>(std::ceil((centre.y() + radius - origin_.y()) / cell_)));
+    for (int j = j0; j <= j1; ++j) {
+        const double y = origin_.y() + (j + 0.5) * cell_;
+        const double w2 = r2 - (y - centre.y()) * (y - centre.y());
+        if (w2 < 0.0) {
+            continue;
+        }
+        const auto clear = [&](double x0, double x1) {
+            const int i0 = std::max(0, static_cast<int>(std::floor((x0 - origin_.x()) / cell_)));
+            const int i1 =
+                std::min(nx_ - 1, static_cast<int>(std::ceil((x1 - origin_.x()) / cell_)));
+            for (int i = i0; i <= i1; ++i) {
+                const double dx = origin_.x() + (i + 0.5) * cell_ - centre.x();
+                const std::size_t k = static_cast<std::size_t>(j) * nx_ + i;
+                if (bits_[k] && dx * dx <= w2) {
+                    bits_[k] = 0;
+                    if (cleared) {
+                        cleared->push_back(static_cast<std::uint32_t>(k));
+                    }
+                }
+            }
+        };
+        // The row's stretch in the disk, but for the one `from`'s disk has cleared (two cells
+        // short of its ends).
+        const double x0 = centre.x() - std::sqrt(w2);
+        const double x1 = centre.x() + std::sqrt(w2);
+        const double f2 = r2 - (y - from.y()) * (y - from.y());
+        const double done = f2 > 0.0 ? std::sqrt(f2) - 2.0 * cell_ : 0.0;
+        if (done <= 0.0) {
+            clear(x0, x1);
+            continue;
+        }
+        if (x0 < from.x() - done) {
+            clear(x0, std::min(x1, from.x() - done));
+        }
+        if (x1 > from.x() + done) {
+            clear(std::max(x0, from.x() + done), x1);
+        }
+    }
+}
+
+void CellGrid::restore(std::span<const std::uint32_t> cells) {
     for (const std::uint32_t k : cells) {
         bits_[k] = 1;
     }
@@ -334,6 +381,9 @@ LevelLinks::LevelLinks(const LevelClearing& in, const CellGrid& material, const 
     hopArea_ = geom2d::subtract(
         geom2d::unite(geom2d::offset(whole, 4.0 * ctx.chordTolerance, clip), in.travel, clip),
         geom2d::unite(in.overhead, geom2d::offset(in.forbidden, cell, clip), clip), clip);
+    if (!in.tall.empty()) {
+        hopArea_ = geom2d::subtract(hopArea_, in.tall, clip);
+    }
 }
 
 bool LevelLinks::standingWithin(const Vec2& p, double d) const {
@@ -575,7 +625,9 @@ std::vector<Vec2> LevelLinks::moveTo(toolpath::PathBuilder& b, const Vec2& e,
         b.retractTo(in_.approachZ);
         b.rapid(Vec3(e.x(), e.y(), in_.approachZ));
     } else {
-        b.rapidAbove(e, in_.retract, nearPart(e, e) ? in_.nearPartZ : in_.approachZ);
+        const double down =
+            anyContains(in_.tall, e, ctx_.chordTolerance) ? in_.tallTop : in_.approachZ;
+        b.rapidAbove(e, in_.retract, nearPart(e, e) ? in_.nearPartZ : down);
     }
     // The level's material stands from the top of its column down to the level, so the column
     // over a point the tool there keeps the feed clearance from holds none of it: rapid down to

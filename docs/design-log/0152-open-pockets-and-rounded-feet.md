@@ -33,7 +33,8 @@ Nothing is set: the model tells. An edge of a picked floor's outline is open whe
 it does not rise there (`cad::floorRim`). So:
 
 - the part's own side is open, and so is a step down to a floor nobody picked;
-- a face that goes on at the same height and was not picked is open too;
+- a face that goes on at the same height and was not picked is open too, but the tool stops at it
+  (below);
 - an island is never open, and a step to another picked floor is inside the opening (DL-0132).
 
 ### How far past the edge
@@ -50,6 +51,37 @@ it does not rise there (`cad::floorRim`). So:
   it with the radial stock to leave, and so are the areas Collisions avoids (DL-0034). A piece of the
   way out that can then no longer be reached from the pocket is dropped.
 - A ledge narrower than the tool is cut, with the tool's centre beside the part.
+
+### A face beside the floor that was not picked
+
+Where the part has a face beside an open side, level with the picked floor or lower, that face is not
+this pocket's to cut. The tool goes over it only as far as the picked floor takes. What counts is the
+part seen from above, straight out from the edge:
+
+- a face is there when it is at least as wide as the tool's radius, however far below it is. A
+  narrower one (a chamfer or a radius along the part's side) is none, and the cut goes on out;
+- an edge with a face beside only part of it is split there.
+
+Beside a face the tool's centre stays over the picked floor, its edge included. Past the edge it goes
+only along a wall, as far as the wall itself: the last point of the wall is then cut. With a tool of
+radius R and an angle a between the wall and the edge, inside the floor, that is R (1 + cos a) past
+the edge, and R along the rest of it:
+
+| 10 mm flat end mill | Past the edge |
+|---|---|
+| Along the edge, and at a wall square to it | 5 mm |
+| At a wall 60 / 45 degrees to it | 7.5 / 8.5 mm |
+| Wall along the edge, less than 10 mm away | 10 mm less that distance |
+
+- Where the wall across is so near that the pass along it already goes over the edge, there is no pass
+  along the edge.
+- On out through the other sides the tool keeps off such faces too, but for the strip it has gone over.
+- A radius or chamfer at the foot that goes on along the neighbour's wall is cut beside the picked floor
+  only: it ends square to the wall where the picked floor does. The level above takes in what the one
+  below it reaches there, so the tool goes down over what is cut.
+- What rises from the neighbour, and a neighbour higher than the level (a Bottom below the floor), is
+  the part's: the corner there stays round.
+- With such faces beside every open side there is no way in from outside, and the Entry set is used.
 
 ### Where the tool comes in, and at which feeds
 
@@ -167,6 +199,9 @@ None.
   the helix, staying down, and a closed pocket move for move; where each fine step reaches, and that it
   changes nothing without a foot; the floor against the flat of a bull nose, and flat and ball end
   mills move for move.
+- The same file, `[pocket_unpicked]`: how far past the edge at each angle, over a level face and a lower
+  one; narrow strips, an edge split between a face and none, a narrow face, a Bottom below the face,
+  something rising from it, and a foot that goes on along it.
 - `tests/unit/document/PocketOpenDocTest.cpp` simulates the fixture `open_pockets.step` (corner,
   channel, island, step open on three sides, two depths; radius and chamfer feet with a flat, bull
   nose and ball end mill, with and without fine steps) against the part, with the stock level with it and 2 mm over it, and opens
@@ -179,5 +214,6 @@ None.
 - Without a Fine step down the last level leaves a ledge over a radius at the foot.
 - With a ball end mill the middle passes can still be up to two stepovers apart.
 - Stock outside the part is cut out to its edge across the whole opening, however far that is.
+- A deeper pocket wholly inside the picked floor is gone over whether it was picked or not.
 - With Collisions set to stop, a jaw in the way out now stops an operation that kept inside the part
   before.

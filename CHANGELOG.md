@@ -11,7 +11,9 @@ the GitHub release takes its notes from it, so every release needs its section b
 - **2D pocket cuts out through the open sides of a pocket** (#660). A channel, a step or a pocket at a
   corner is cut straight out to the edge of the stock, so the walls no longer end in rounded corners and
   nothing is left across the opening. The tool comes in there too: down beside the stock at the
-  plunge feed, then in at the cutting feed, with no helix. Closed pockets keep the Entry set
+  plunge feed, then in at the cutting feed, with no helix. Closed pockets keep the Entry set. Over a
+  face beside the floor that was not selected it goes only as far as the selected floor takes, half the
+  tool's diameter as a rule
 - **2D pocket cuts up to walls with a radius or chamfer at the foot** (#660). Every level used to stop
   where the radius starts, which left a strip along the whole height of the wall. Closed pockets with
   sharp-footed walls cut as before
@@ -41,6 +43,23 @@ the GitHub release takes its notes from it, so every release needs its section b
   pocket around it was cut as a boss, and a boss picked with the part's outside was skipped
 - **Pocket walls with a radius at the foot are cut from inside** (#661). A 2D contour cut a trench round the
   outside of the pocket
+- **3D roughing's passes come out smooth** (#653). Along a straight side they run straight, round a boss
+  they are round, and each arc or line runs into the next without a corner. The long passes used to wave
+  by a tenth of a millimetre or more, growing from pass to pass, and the fine steps went round a boss in
+  short straights. The leads are true arcs now too. The tool also runs right up to your Load limit, where
+  it often stayed a few degrees under, so there are fewer passes: a plate with two bosses takes 700 s
+  instead of 735 s with a 6 mm end mill. Saved projects change once their toolpaths are regenerated;
+  their settings stay as saved
+- **3D roughing keeps track of the stock it leaves standing in a narrow gap** (#653). The levels below
+  were not told of it, so they could plunge into it, or go far over the Load limit beside it. Now they go
+  round it, and what one level cannot cut within the limit is cut by the next one up where that can. Some
+  gaps and small pockets that were given up on are cleared, and the fine steps go round both of two bosses
+  that stand close together, where they often went round only one. Cuts like those take longer than they
+  did. A gap hardly wider than the tool can keep a little more stock: there is no way to cut it within the
+  limit
+- **3D roughing no longer plunges into a closed pocket** (#653). After a plunge into solid stock every cut
+  is over the Load limit, so with **Entry** at Plunge it marked the floor and left the pocket, or cut part
+  of it at full width at the fine steps. Now it leaves such a pocket alone. Helix and Ramp clear it
 
 ### Fixes
 

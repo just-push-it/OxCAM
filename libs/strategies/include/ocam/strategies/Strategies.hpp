@@ -124,8 +124,9 @@ struct PocketFloor {
 /// relative to a cylinder, does not give.
 ///
 /// Through the `open` sides the tool cuts out to the edge of the stock, straight on from the walls,
-/// and comes in from beside the stock. Over the `feet` each level goes as near the wall as the
-/// tool's own shape lets it (DL-0152).
+/// and comes in from beside the stock. Over a face of the part there, level with the floor or lower
+/// and as wide as the tool's radius, it goes only as far as it takes to cut the floor up to it.
+/// Over the `feet` each level goes as near the wall as the tool's own shape lets it (DL-0152).
 toolpath::Toolpath pocket(const std::vector<PocketFloor>& floors, double topZ,
                           const PocketParams& params, const Context& ctx);
 

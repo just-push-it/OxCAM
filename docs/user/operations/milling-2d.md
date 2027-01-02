@@ -51,7 +51,12 @@ A pocket can run out of the part: a channel, a step, a pocket at a corner. OxCAM
 which sides have no wall. There the tool cuts straight out to the edge of the stock, no wider than
 the opening, so nothing is left across it. It also comes in there: down beside the stock at the
 plunge feed, then in at the cutting feed. If something is in the way outside, such as a jaw, it uses
-the **Entry** set. Select the steps inside the pocket too, or the side towards them counts as open.
+the **Entry** set.
+
+Only the faces you select are cut. Where a face you did not select lies beside the floor, at the same
+height or lower, the tool goes over it just far enough to finish the selected floor: half its diameter,
+or a little more in a sharp corner or a narrow strip. Select that face too to cut both. A face narrower
+than the tool's radius, such as a chamfer along the part's side, does not stop it.
 
 Walls with a radius or chamfer at the foot are cut up to the wall at every level, as far as the tool
 goes without cutting into the radius. The last level stops short of the wall there, so it leaves a

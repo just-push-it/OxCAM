@@ -89,8 +89,8 @@ private:
     std::vector<std::vector<Vec2>> open_;
     std::vector<PocketFloor::Foot> feet_; ///< Their plan under an overhang taken off.
     std::vector<geom2d::Regions> overhang_;
-    /// What of the feet rises from a face level with the floor that was not picked, seen from above,
-    /// and the open sides of the pocket without it.
+    /// What of the feet rises from a face level with the floor that was not picked, seen from
+    /// above, and the open sides of the pocket without it.
     geom2d::Regions othersFeet_;
     std::vector<std::vector<Vec2>> pickedOpen_;
     double feetTop_ = 0.0;

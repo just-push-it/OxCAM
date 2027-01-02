@@ -6,8 +6,10 @@
 
 #include "Clearing.hpp"
 
+#include "CutterReplay.hpp"
 #include "StrategyTestUtil.hpp"
 
+#include <ocam/foundation/Units.hpp>
 #include <ocam/geom3d/Mesh.hpp>
 #include <ocam/strategies/Surface.hpp>
 
@@ -604,19 +606,13 @@ TEST_CASE("Z-level roughing: no room for a helix, the order of areas", "[strateg
                        15, -15, 15, 150, -1);
         Harness hs(tooling::makeFlatEndMill(1, 6.35, 25.0, 60.0));
         const geom2d::Regions stock = box(-15, -15, 15, 15);
-        const auto tp = zLevelRough(plate, stock, 10.0, 0.0, p, hs.context());
-        INFO("warnings: " << (tp.warnings.empty() ? "" : tp.warnings.front()));
-        CHECK(tp.warnings.empty()); // left without a word: the tool was the user's choice
-        CHECK(std::none_of(tp.moves.begin(), tp.moves.end(), [](const toolpath::Move& m) {
-            return m.feedClass == FeedClass::Plunge || m.feedClass == FeedClass::Cut;
-        }));
-        // Asked to plunge, it does.
-        ZLevelRoughParams pp = p;
-        pp.entry = EntryKind::Plunge;
-        const auto plunged = zLevelRough(plate, stock, 10.0, 0.0, pp, hs.context());
-        CHECK(std::any_of(plunged.moves.begin(), plunged.moves.end(), [](const toolpath::Move& m) {
-            return m.feedClass == FeedClass::Plunge;
-        }));
+        for (const EntryKind entry : {EntryKind::Helix, EntryKind::Plunge}) {
+            p.entry = entry;
+            const auto tp = zLevelRough(plate, stock, 10.0, 0.0, p, hs.context());
+            INFO("warnings: " << (tp.warnings.empty() ? "" : tp.warnings.front()));
+            CHECK(tp.warnings.empty()); // left without a word: the tool was the user's choice
+            CHECK(tp.moves.empty());
+        }
     }
     SECTION("two pockets: level by level, or area by area") {
         const auto plate = heightMesh(
@@ -655,6 +651,111 @@ TEST_CASE("Z-level roughing: no room for a helix, the order of areas", "[strateg
         CHECK(byArea[2].first != byArea[0].first);
         CHECK(byArea[2].second == 5.0);
         CHECK(byArea[3].second == 0.0);
+    }
+}
+
+TEST_CASE("Z-level roughing: into a closed pocket by its entry, or by a hole drilled there (#653)",
+          "[strategies][clearing]") {
+    // A pocket 20 mm square, 5 mm deep, for a 6 mm mill.
+    const auto plate = heightMesh(
+        [](double x, double y) { return std::max(std::abs(x), std::abs(y)) <= 10.0 ? -2.0 : 5.0; },
+        -15, 15, -15, 15, 150, -3);
+    const geom2d::Regions block = box(-15, -15, 15, 15);
+    const auto hole = [](double diameter, const Vec2& at) -> geom2d::Regions {
+        return {{geom2d::Polyline::circle(at, 0.5 * diameter), {}}};
+    };
+    Harness h(tooling::makeFlatEndMill(1, 6.0, 25.0, 60.0));
+    struct Result {
+        toolpath::Toolpath tp;
+        int standing = 0;     ///< Places 1 mm apart in the pocket, off its corners, still uncut.
+        int standingOver = 0; ///< Those uncut at the first step down when the next one starts.
+        double largest = 0.0; ///< Engagement after the entry, were what was cut before stock [rad].
+    };
+    const auto rough = [&](EntryKind entry, double stepoverRatio, const geom2d::Regions& before,
+                           double stepDown = 5.0) {
+        ZLevelRoughParams p;
+        p.stepDown = stepDown;
+        p.stepoverRatio = stepoverRatio;
+        p.stockToLeaveXY = 0.0;
+        p.stockToLeaveZ = 0.0;
+        p.flatAreaLevels = false;
+        p.entry = entry;
+        const geom2d::Regions stock = geom2d::subtract(block, before);
+        p.material = [&](double z, double) {
+            return z < 5.0 - 1e-9 ? stock : geom2d::Regions{};
+        };
+        Result out{zLevelRough(plate, block, 5.0, 0.0, p, h.context())};
+        const auto replayed = [](const toolpath::Toolpath& tp) {
+            return toolpath::replayCutter(tp, {Vec2(-15, -15), Vec2(15, 15)}, 5.0, 3.0);
+        };
+        const auto standing = [&](const toolpath::CutStock& left, double z) {
+            int count = 0;
+            for (int i = -9; i <= 9; ++i) {
+                for (int j = -9; j <= 9; ++j) {
+                    const Vec2 q(i, j);
+                    const bool counts =
+                        std::min(std::abs(i), std::abs(j)) <= 7 && // (not a corner)
+                        std::ranges::none_of(before, [&](const auto& r) { return r.contains(q); });
+                    count += counts && left.stands(q, z + 0.1) ? 1 : 0;
+                }
+            }
+            return count;
+        };
+        const toolpath::CutterReplay run = replayed(out.tp);
+        out.standing = standing(run.stock, 0.0);
+        for (const toolpath::CutterStep& step : run.steps) {
+            out.largest = std::max(out.largest, step.contact);
+        }
+        toolpath::Toolpath first = out.tp;
+        first.moves.erase(std::ranges::find_if(first.moves,
+                                               [&](const toolpath::Move& m) {
+                                                   return m.end.z() < 5.0 - stepDown - 1e-6;
+                                               }),
+                          first.moves.end());
+        out.standingOver = standing(replayed(first).stock, 5.0 - stepDown);
+        return out;
+    };
+    const auto moves = [](const Result& r, FeedClass kind) {
+        return std::ranges::count_if(r.tp.moves,
+                                     [&](const toolpath::Move& m) { return m.feedClass == kind; });
+    };
+
+    SECTION("a plunge, which no cut could follow, is not made") {
+        for (const double stepoverRatio : {0.1, 0.4}) {
+            const Result r = rough(EntryKind::Plunge, stepoverRatio, {});
+            CHECK(r.tp.moves.empty());
+            CHECK(r.tp.warnings.empty());
+        }
+    }
+    SECTION("the tool comes down in a hole wide enough to cut from, whatever the entry") {
+        for (const EntryKind entry : {EntryKind::Helix, EntryKind::Plunge}) {
+            const Result r = rough(entry, 0.4, hole(9.0, Vec2(1.0, 0.5)));
+            CHECK(moves(r, FeedClass::Ramp) == 0);
+            CHECK(moves(r, FeedClass::Cut) > 0);
+            CHECK(r.standing == 0);
+        }
+    }
+    SECTION("from a hole or a slot it only just fits in, the entry takes it into the stock") {
+        // At a light load no cut can start there, and the pocket was left whole.
+        const geom2d::Regions centredHole = hole(6.9, Vec2::Zero());
+        const Result centred = rough(EntryKind::Helix, 0.1, centredHole);
+        const Result offCentre = rough(EntryKind::Helix, 0.1, hole(6.9, Vec2(3.0, 2.0)));
+        const Result slot = rough(EntryKind::Helix, 0.05, box(-9.0, -5.8, 9.0, 0.8));
+        for (const Result* r : {&centred, &offCentre, &slot}) {
+            CHECK(moves(*r, FeedClass::Ramp) > 0);
+            CHECK(r->standing == 0);
+        }
+        // (The helix takes all the stock round the centred hole.)
+        CHECK(centred.largest <= std::acos(1.0 - 2.0 * 0.1) + degToRad(3.0));
+        const Result plunge = rough(EntryKind::Plunge, 0.1, centredHole);
+        CHECK(plunge.tp.moves.empty());
+        CHECK(plunge.tp.warnings.empty());
+    }
+    SECTION("no step down is cut under stock the one above it left") {
+        // From a narrower hole the upper one was left whole, and the lower one cut all the depth.
+        const Result r = rough(EntryKind::Helix, 0.1, hole(6.5, Vec2::Zero()), 2.5);
+        CHECK(r.standingOver == 0);
+        CHECK(r.standing == 0);
     }
 }
 

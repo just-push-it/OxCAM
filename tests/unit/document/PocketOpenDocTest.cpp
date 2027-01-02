@@ -274,6 +274,17 @@ TEST_CASE("open pockets are cut out through their open sides and nowhere else (#
     }));
 }
 
+TEST_CASE("a deeper face beside the picked floor keeps its stock (#660)",
+          "[document][generate][pocket_open]") {
+    Fixture f;              // 8 mm
+    f.pick({kUpper.floor}); // not the deeper part in it, which is open at the same side
+    const Fixture::Cut cut = f.cut();
+    CHECK(cut.over(kUpper.x0, 110, kLower.x0, kWidth + 4.0).first < kUpper.floor + kFilm);
+    CHECK(cut.over(kLower.x1, 110, kUpper.x1, kWidth + 4.0).first < kUpper.floor + kFilm);
+    CHECK(cut.over(kLower.x0 + 4.0, kLower.y0 + 4.0, kLower.x1 - 4.0, kWidth).second >
+          kTop - kFilm);
+}
+
 TEST_CASE("a pocket with a radius or chamfer at its foot is cut up to the wall (#660)",
           "[document][generate][pocket_open]") {
     const double corner = GENERATE(0.0, 1.0, 3.0, 4.0); // flat, bull nose, as the foot, ball

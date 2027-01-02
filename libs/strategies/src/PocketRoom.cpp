@@ -200,7 +200,7 @@ Vec2 directionAt(const std::vector<Vec2>& path) {
 /// The open runs of an outline, and in `walls` (when given) what is between them.
 std::vector<OpenRun> openRuns(const Polyline& outline, const std::vector<std::vector<Vec2>>& open,
                               double tol, std::vector<std::vector<Vec2>>* walls = nullptr) {
-    constexpr double kShort = 0.05;      ///< A run shorter than this is none.
+    constexpr double kShort = 0.05; ///< A run shorter than this is none.
     const std::vector<Vec2> corners = outline.discretize(tol);
     // The outline with a point wherever an open edge ends on it.
     std::vector<Vec2> pts;
@@ -446,8 +446,9 @@ OpenSides sidesOf(const Regions& area, const std::vector<std::vector<Vec2>>& ope
             // One too short to tell (the corner of an outline is a little round) goes with the
             // one before it, the first ones with the one after them.
             constexpr double kTells = 0.1;
-            const auto sure = std::find_if(pieces.begin(), pieces.end(),
-                                           [](const Piece& piece) { return piece.length > kTells; });
+            const auto sure = std::find_if(pieces.begin(), pieces.end(), [](const Piece& piece) {
+                return piece.length > kTells;
+            });
             if (sure == pieces.end()) {
                 continue;
             }
@@ -852,10 +853,9 @@ Regions PocketRoom::facesBeside(const Regions& inside, double floorZ) const {
     }
     const Regions whole = partAbove(p_.part->bounds().min.z() - 1.0);
     const Regions beside =
-        opened(geom2d::subtract(geom2d::subtract(whole, partAbove(floorZ + 1e-3), clip_),
-                                uniteAcrossSharedEdges(inside, partAbove(floorZ + 1e-3), kSlack,
-                                                       clip_),
-                                clip_),
+        opened(geom2d::subtract(
+                   geom2d::subtract(whole, partAbove(floorZ + 1e-3), clip_),
+                   uniteAcrossSharedEdges(inside, partAbove(floorZ + 1e-3), kSlack, clip_), clip_),
                clip_);
     // A chamfer or a radius along the part's side is no face to keep to. What is wide enough keeps
     // its corners.
@@ -864,8 +864,7 @@ Regions PocketRoom::facesBeside(const Regions& inside, double floorZ) const {
     return geom2d::intersect(beside, wide, clip_);
 }
 
-void PocketRoom::keepToPicked(LevelRoom& room, const std::vector<Walls>& rings,
-                              double z) const {
+void PocketRoom::keepToPicked(LevelRoom& room, const std::vector<Walls>& rings, double z) const {
     const double floorZ = z - p_.stockToLeaveZ;
     const Regions& floor = rings.front().inside;
     const Regions faces = facesBeside(floor, floorZ);
@@ -916,8 +915,8 @@ void PocketRoom::keepToPicked(LevelRoom& room, const std::vector<Walls>& rings,
     if (!narrow.empty()) {
         centres = geom2d::subtract(centres, narrow, clip_);
     }
-    centres = geom2d::unite(centres, geom2d::intersect(room.wide, united(along, clip_), clip_),
-                            clip_);
+    centres =
+        geom2d::unite(centres, geom2d::intersect(room.wide, united(along, clip_), clip_), clip_);
 
     // On out through the other sides, off the faces but for what the tool has gone over by then.
     Regions out = outside(floor, sides.none);
@@ -930,8 +929,8 @@ void PocketRoom::keepToPicked(LevelRoom& room, const std::vector<Walls>& rings,
     out = geom2d::subtract(out, geom2d::offset(uncut, r_ - kOn, clip_), clip_);
     out = geom2d::intersect(out, room.wide, clip_);
     const Regions all = std::move(room.wide);
-    room.wide = out.empty() ? std::move(centres)
-                            : uniteAcrossSharedEdges(centres, out, kSlack, clip_);
+    room.wide =
+        out.empty() ? std::move(centres) : uniteAcrossSharedEdges(centres, out, kSlack, clip_);
     // Wherever it goes lower down: where a wall with a foot ends, that is further along at each
     // height, and the tool goes down over what the level above has cleared.
     if (const auto next = levels_.lower_bound(z); next != levels_.begin()) {
