@@ -311,6 +311,7 @@ Model Model::independentCopy() const {
     auto impl = std::make_shared<Impl>(Impl{BRepBuilderAPI_Copy(impl_->shape, true, true).Shape()});
     impl->info = impl_->info;
     impl->turned = impl_->turned;
+    impl->outlines = impl_->outlines;
     return Model(std::move(impl));
 }
 

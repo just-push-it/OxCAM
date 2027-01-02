@@ -1,7 +1,7 @@
 # DL-0128: A lathe part's whole silhouette, and a thread's room
 
 - **Status:** implemented
-- **Module:** libs/cad (`axialEnvelope`), libs/strategies (`threadOverrun`, `turnThread`),
+- **Module:** libs/cad (`axialEnvelope`), libs/strategies (`threadOverrun`, `turnThread`, `LoopSet`),
   libs/sim (`threadBite`), libs/document (the lathe comparison and the threads' excuse)
 - **Patent gate:** low (citation only): plain geometry of a solid turning about an axis.
 - **Author(s):** OxCAM contributors
@@ -58,6 +58,16 @@ surface, so it is where one of the faces sweeps turning about the axis. Per face
 All of it is one union (each piece counter-clockwise), and then the gaps closed off from outside
 (a hole across the axis) are filled, as before. A part that is round is still its one section.
 
+**Its time.** The wall of a cross hole is thousands of triangles over the same radii, and the union's time
+grows with about the square of their number: 0.7 s for a bore with one 8 mm cross hole, 3.5 s for a bar with
+six holes, 10 s for the heaviest demo part. Every turning operation asks for the outline several times, so
+the model keeps the ones it made, by frame and tolerance (`TurnedOutlines`).
+
+The outline comes out with thousands of points, most of them in the middle of straight lines. They stay,
+because turning samples the part beside each of them, so leaving them out can move a pass by up to its
+tolerance. Turning sorts the edges into strips along Z and along the radius (`LoopSet`), and a line across
+the outline looks only at the edges in its strip.
+
 **The comparison.** With the profile right, the lathe-plane comparison sees a cut feature as a
 gouge again. A setup a live tool mills compares the dexels with the part's mesh, which saw the
 hex's corners already.
@@ -96,6 +106,9 @@ None.
   keeps its diameter and its bolt circle's holes leave it exact (no point past it).
 - `SectionFeatureTest` "a cross hole into a bore leaves the bore's outline as it is without it (#626)": 3, 8 and
   12 mm holes into a straight bore, the outside diameter, a tapered bore, and a flat in the bore.
+- `SectionFeatureTest` "a part keeps its turned outline for each frame it is asked in": in six frames and
+  tolerances, from three threads, the same points as a part that was asked nothing before.
+- The performance suite's `cross_holes_lathe.ocam`: roughing it took 13 s before the outline was kept.
 - `LatheStockTest` "a bore with a cross hole is turned as it is without the hole (#626)": roughing and
   finishing, in the computer and in the control, move for move.
 - `LatheHoleTest` "a part that is not round keeps what stands out between any planes (#386)": a
@@ -110,8 +123,11 @@ None.
 ## Known limitations
 
 - A cross hole into a tapered or curved bore still leaves steps of up to about 0.002 mm in the bore's outline.
-- A face's triangles cost time on a large part with many curved faces that are not round about
-  the axis; a part with many partial faces of revolution takes a section for each.
+- The first outline of a part in a frame still takes its time: a large part with many curved faces that are
+  not round about the axis has many triangles, and one with many partial faces of revolution takes a section
+  for each. Uniting the triangles in groups would take a tenth of the time or less and finds the same
+  corners, but it loses some of the points between them, and one demo part's bore then finished in 154 moves
+  instead of 211. It is not done, as it changes toolpaths.
 - A curved face that is not round about the axis is taken from its facets: away from the axis its
   silhouette can be inside the face's by their sag between corners (up to the tolerance, 0.001
   mm); towards the axis and along Z (inside the part's ends) it is up to twice the tolerance

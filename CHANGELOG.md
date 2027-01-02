@@ -57,6 +57,9 @@ the GitHub release takes its notes from it, so every release needs its section b
 - **A row selected on an operation's Geometry tab stays highlighted on the model** (#665). Its edges or
   faces lit up only while the mouse button was down. They now stay lit while the row is selected, several
   rows included, until you click elsewhere or open another tab or operation
+- **Turning operations on a part with a cross hole generate much faster.** The part's outline was worked
+  out again for every operation. Now it is worked out once: a bore with a cross hole takes under a second
+  instead of eight. The toolpaths are the same
 
 ## 0.6.0
 

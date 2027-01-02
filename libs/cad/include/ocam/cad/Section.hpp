@@ -30,7 +30,8 @@ bool turnsAboutZ(const Model& model, const Transform3& toFrame);
 /// otherwise its silhouette turning about the axis (#386): at each Z every radius at which some
 /// angle meets the model (faces that are not the same all round are taken from their triangles,
 /// within the tolerance). A cross hole, a flat or a keyway does not make turning leave a gap for
-/// it; a gap closed off from outside (a hole across the axis) is filled.
+/// it; a gap closed off from outside (a hole across the axis) is filled. Of a part that is not
+/// round it can take seconds, so the model keeps it for the frames it was asked for.
 geom2d::Regions axialEnvelope(const Model& model, const Transform3& toFrame, double curveTolerance);
 
 struct FaceOutline {

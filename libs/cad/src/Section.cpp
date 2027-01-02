@@ -41,6 +41,8 @@
 #include <gp_Pln.hxx>
 #include <gp_Trsf.hxx>
 #include <limits>
+#include <mutex>
+#include <utility>
 
 namespace ocam::cad {
 namespace {
@@ -330,8 +332,10 @@ bool turnsAboutZ(const Model& model, const Transform3& toFrame) {
     return true;
 }
 
-geom2d::Regions axialEnvelope(const Model& model, const Transform3& toFrame,
-                              double curveTolerance) {
+namespace {
+
+/// axialEnvelope(), made anew.
+geom2d::Regions makeEnvelope(const Model& model, const Transform3& toFrame, double curveTolerance) {
     geom2d::Regions all = axialProfile(model, toFrame, curveTolerance);
     if (turnsAboutZ(model, toFrame)) {
         return all;
@@ -459,6 +463,31 @@ geom2d::Regions axialEnvelope(const Model& model, const Transform3& toFrame,
         }
     }
     return closed.empty() ? all : geom2d::unite(all, closed, {curveTolerance});
+}
+
+/// Frames a model's outline is kept in.
+constexpr std::size_t kMaxOutlines = 32;
+
+} // namespace
+
+geom2d::Regions axialEnvelope(const Model& model, const Transform3& toFrame,
+                              double curveTolerance) {
+    std::array<double, 13> key{};
+    for (int i = 0; i < 12; ++i) {
+        key[static_cast<std::size_t>(i)] = toFrame.matrix()(i / 4, i % 4);
+    }
+    key[12] = curveTolerance;
+    TurnedOutlines& kept = *model.impl().outlines;
+    // Held while making it: another thread asking for the same outline waits for it.
+    const std::lock_guard lock(kept.mutex);
+    if (const auto it = kept.byFrame.find(key); it != kept.byFrame.end()) {
+        return it->second;
+    }
+    geom2d::Regions made = makeEnvelope(model, toFrame, curveTolerance);
+    if (kept.byFrame.size() >= kMaxOutlines) {
+        kept.byFrame.clear();
+    }
+    return kept.byFrame.emplace(key, std::move(made)).first->second;
 }
 
 FaceOutline edgeLoops(const Model& model, const std::vector<int>& edgeIndices,

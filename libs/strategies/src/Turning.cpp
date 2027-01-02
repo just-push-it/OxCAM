@@ -18,9 +18,12 @@
 #include <ocam/toolpath/Compensation.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <functional>
 #include <limits>
+#include <numeric>
+#include <span>
 #include <utility>
 
 namespace ocam::strategies {
@@ -29,33 +32,126 @@ namespace {
 using geom2d::Regions;
 using tooling::TurningSide;
 using toolpath::FeedClass;
-using LoopSet = std::vector<std::vector<Vec2>>;
 
 constexpr double kInf = std::numeric_limits<double>::infinity();
 
+/// Closed loops of straight edges, and which of them are where along each axis, so that a line
+/// across them looks only at the ones it can meet: the outline of a part with a hole across the
+/// axis has thousands, and turning scans it beside the ends of each.
+class LoopSet {
+public:
+    struct Edge {
+        Vec2 p, q;
+    };
+
+    explicit LoopSet(std::vector<std::vector<Vec2>> loops)
+        : loops_(std::move(loops)), strips_{stripsAlong(0), stripsAlong(1)} {}
+
+    const std::vector<std::vector<Vec2>>& loops() const { return loops_; }
+
+    /// The edges with one end at or below `value` along `axis` and the other above it, among a few
+    /// others.
+    std::span<const Edge> about(int axis, double value) const {
+        const Strips& s = strips_[static_cast<std::size_t>(axis)];
+        if (!(value >= s.low && value < s.high)) {
+            return {};
+        }
+        const std::size_t k = s.at(value);
+        return std::span(s.edges).subspan(s.first[k], s.first[k + 1] - s.first[k]);
+    }
+
+private:
+    /// The edges that are not square to an axis, sorted into strips of one width along it: each
+    /// into every strip it passes through.
+    struct Strips {
+        double low = 0.0, high = 0.0;
+        double perMm = 0.0;
+        std::size_t count = 1;
+        std::vector<std::size_t> first; ///< Where each strip's edges start, and their end.
+        std::vector<Edge> edges;
+
+        /// Never lower for a larger `value`, so an edge passes through the strip of any in it.
+        std::size_t at(double value) const {
+            return std::min(static_cast<std::size_t>((value - low) * perMm), count - 1);
+        }
+    };
+
+    Strips stripsAlong(int axis) const {
+        std::vector<Edge> edges;
+        Strips s;
+        s.low = kInf;
+        s.high = -kInf;
+        for (const auto& pts : loops_) {
+            for (std::size_t i = 0; i < pts.size(); ++i) {
+                const Edge e{pts[i], pts[(i + 1) % pts.size()]};
+                if (e.p[axis] != e.q[axis]) {
+                    edges.push_back(e);
+                    s.low = std::min({s.low, e.p[axis], e.q[axis]});
+                    s.high = std::max({s.high, e.p[axis], e.q[axis]});
+                }
+            }
+        }
+        const auto stripsOf = [&](const Edge& e) {
+            return std::pair(s.at(std::min(e.p[axis], e.q[axis])),
+                             s.at(std::max(e.p[axis], e.q[axis])));
+        };
+        // As many strips as edges, or fewer where long edges would fill them.
+        for (s.count = std::max<std::size_t>(edges.size(), 1); s.count > 1; s.count /= 2) {
+            s.perMm = static_cast<double>(s.count) / (s.high - s.low);
+            std::size_t held = 0;
+            for (const Edge& e : edges) {
+                const auto [from, to] = stripsOf(e);
+                held += to - from + 1;
+            }
+            if (held <= 4 * edges.size()) {
+                break;
+            }
+        }
+        if (s.count == 1) {
+            s.perMm = 0.0;
+        }
+        s.first.assign(s.count + 1, 0);
+        for (const Edge& e : edges) {
+            const auto [from, to] = stripsOf(e);
+            for (std::size_t k = from; k <= to; ++k) {
+                ++s.first[k + 1];
+            }
+        }
+        std::partial_sum(s.first.begin(), s.first.end(), s.first.begin());
+        s.edges.resize(s.first.back());
+        std::vector<std::size_t> next(s.first.begin(), s.first.end() - 1);
+        for (const Edge& e : edges) {
+            const auto [from, to] = stripsOf(e);
+            for (std::size_t k = from; k <= to; ++k) {
+                s.edges[next[k]++] = e;
+            }
+        }
+        return s;
+    }
+
+    std::vector<std::vector<Vec2>> loops_;
+    std::array<Strips, 2> strips_;
+};
+
 LoopSet loopsOf(const Regions& regions, double tol = 1e-4) {
-    LoopSet loops;
+    std::vector<std::vector<Vec2>> loops;
     for (const auto& r : regions) {
         loops.push_back(r.outer.discretize(tol));
         for (const auto& h : r.holes) {
             loops.push_back(h.discretize(tol));
         }
     }
-    return loops;
+    return LoopSet(std::move(loops));
 }
 
 /// Even-odd intervals of the other coordinate where the line {coordinate axis = value} is inside.
 std::vector<std::pair<double, double>> scanLine(const LoopSet& loops, int axis, double value) {
     const int other = 1 - axis;
     std::vector<double> xs;
-    for (const auto& pts : loops) {
-        for (std::size_t i = 0; i < pts.size(); ++i) {
-            const Vec2& p = pts[i];
-            const Vec2& q = pts[(i + 1) % pts.size()];
-            if ((p[axis] <= value) != (q[axis] <= value)) {
-                xs.push_back(p[other] +
-                             (value - p[axis]) * (q[other] - p[other]) / (q[axis] - p[axis]));
-            }
+    for (const auto& [p, q] : loops.about(axis, value)) {
+        if ((p[axis] <= value) != (q[axis] <= value)) {
+            xs.push_back(p[other] +
+                         (value - p[axis]) * (q[other] - p[other]) / (q[axis] - p[axis]));
         }
     }
     std::sort(xs.begin(), xs.end());
@@ -93,7 +189,7 @@ Vec3 at(double z, double r) {
 /// Vertex z values of the loops within [zBack, zFront], plus both ends, descending.
 std::vector<double> breakpoints(const LoopSet& loops, double zBack, double zFront) {
     std::vector<double> zs{zFront, zBack};
-    for (const auto& loop : loops) {
+    for (const auto& loop : loops.loops()) {
         for (const Vec2& p : loop) {
             if (p.x() > zBack && p.x() < zFront) {
                 zs.push_back(p.x());
@@ -539,7 +635,7 @@ std::optional<double> clearOfBarBehind(const TurnGeometry& g, const tooling::Tur
     // Where either changes along Z, and in between: the hole there, and how far in from the
     // programmed point the insert's edge is.
     std::vector<double> zs = samplesIn(left, e.x() - reach, back);
-    for (const Vec2& q : insert.front()) {
+    for (const Vec2& q : insert.loops().front()) {
         if (e.x() + q.x() < back) {
             zs.push_back(e.x() + q.x());
         }
@@ -2698,7 +2794,7 @@ toolpath::Toolpath faceGrooves(const TurnGeometry& g, const TurnGrooveParams& p,
         return iv.empty() ? -kInf : iv.back().second;
     };
     std::vector<double> radii{pb.min.y(), pb.max.y()};
-    for (const auto& loop : loops) {
+    for (const auto& loop : loops.loops()) {
         for (const Vec2& q : loop) {
             radii.push_back(q.y());
         }

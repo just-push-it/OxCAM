@@ -9,6 +9,8 @@ operations fail too.
 The projects cover every milling strategy in the 2D, Holes and 3D menus at least once (the
 `covers` list in [cases.json](cases.json)); a strategy left out of them fails the run.
 `pocket_test.ocam` is the part from issue #371: a pocket with two posts and a hole. Its rest rough and Flat areas are those of issue #435, and its "3D rough, no wall pass" (the 3D rough with Pass along walls off) is that of issue #489.
+`cross_holes_lathe.ocam` is a turned bar with holes across it and in its face. The outline turning works on
+has thousands of points there, and working it out is in the time of its first operation, Face.
 
 ## Running it
 

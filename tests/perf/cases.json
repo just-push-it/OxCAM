@@ -42,6 +42,10 @@
     {
       "file": "projects/dome_3d.ocam",
       "budgets": { "Rough": 18, "Rest rough": 30, "Finish": 5, "Walls": 20 }
+    },
+    {
+      "file": "projects/cross_holes_lathe.ocam",
+      "budgets": { "Face": 8, "Rough": 5, "Bolt circle": 5, "Cross hole": 5, "Off centre": 5 }
     }
   ]
 }
