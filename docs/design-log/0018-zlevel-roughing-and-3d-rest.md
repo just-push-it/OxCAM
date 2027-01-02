@@ -567,11 +567,13 @@ made 51°.
 
 `geom2d::offset` now puts a 1 mm square of its own on top, out of reach of the rest, and leaves what
 becomes of it out of the result. An outline is given the direction of what it is in its region, the
-outer one or a hole, unless it is a hairline thinner than the tolerance. Which way such a hairline
-runs is down to rounding and to arcs cut into chords, and there is next to nothing in it. Turning
-hairlines round moved the outlines beside them by 1e-6 mm, and a pass traced along those could then
-come out different for no reason. Where all outlines run the wrong way, hairlines or not, none is
-turned and the square runs the way they do. A thin outline on its own is not taken for a hole then.
+outer one or a hole, unless it is a hairline: nowhere thicker than the tolerance, so that nothing is
+left of it once it is shrunk by half that. (Its average width won't do as a measure. A long thin tail
+brings that under the tolerance for an outline with a real body too.) Which way a hairline runs is
+down to rounding and to arcs cut into chords, and there is next to nothing in it. Turning hairlines
+round moved the outlines beside them by 1e-6 mm, and a pass traced along those could then come out
+different for no reason. Where all outlines run the wrong way, hairlines or not, none is turned and
+the square runs the way they do. A thin outline on its own is not taken for a hole then.
 
 ## Sources
 

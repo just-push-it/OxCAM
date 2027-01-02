@@ -195,10 +195,19 @@ double gridArea(const c2::PathD& path) {
     return c2::Area(onGrid) * kRounding * kRounding;
 }
 
+// Whether the loop is nowhere thicker than the tolerance: made that much thinner, nothing is left
+// of it. (Where it crosses itself, only the parts that run the way it does as a whole count.)
+bool isHairline(const c2::PathD& path, double chordTolerance) {
+    const double inset = 0.5 * chordTolerance + kRounding;
+    return c2::InflatePaths({path}, -inset, c2::JoinType::Miter, c2::EndType::Polygon, 2.0,
+                            kDecimals)
+        .empty();
+}
+
 // The regions' loops, each in the direction of what it is: outer loops anticlockwise, holes
-// clockwise. Hairlines thinner than the tolerance stay as they are: which way they run is down to
-// rounding and to arcs cut into chords, and there is next to nothing in them. Where all the loops
-// run the wrong way none is turned, as Clipper2 can offset those too, and the second value is true.
+// clockwise. Hairlines stay as they are: which way they run is down to rounding and to arcs cut
+// into chords, and there is next to nothing in them. Where all the loops run the wrong way none is
+// turned, as Clipper2 can offset those too, and the second value is true.
 std::pair<c2::PathsD, bool> directedPaths(const Regions& regions, double chordTolerance) {
     c2::PathsD paths;
     std::vector<double> areas; // negative where the loop runs the wrong way
@@ -215,8 +224,7 @@ std::pair<c2::PathsD, bool> directedPaths(const Regions& regions, double chordTo
     const bool allWrong = std::ranges::any_of(areas, [](double a) { return a < 0.0; }) &&
                           std::ranges::none_of(areas, [](double a) { return a > 0.0; });
     for (std::size_t k = 0; k < paths.size() && !allWrong; ++k) {
-        const double hairline = (chordTolerance + kRounding) * c2::Length(paths[k], true);
-        if (areas[k] < -hairline) {
+        if (areas[k] < 0.0 && !isHairline(paths[k], chordTolerance)) {
             std::reverse(paths[k].begin(), paths[k].end());
         }
     }

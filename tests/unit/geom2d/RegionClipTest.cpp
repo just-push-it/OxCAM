@@ -218,6 +218,36 @@ TEST_CASE("offset of loops that all run the wrong way", "[geom2d][clip]") {
     CHECK_THAT(inset, WithinAbs(9.0 * 9.0 - 8.0 - kPi * 0.25, 1e-3));
 }
 
+TEST_CASE("offset of a square with a long thin tail", "[geom2d][clip]") {
+    // On average these loops are thinner than the tolerance, and the square on them is not.
+    const ClipOptions options{0.01};
+    const Region beside = square(0, 20, 10); // runs the right way
+    const auto keepsSquare = [&](const Polyline& loop, double delta) {
+        const Regions result = offset({Region{loop, {}}, beside}, delta, options);
+        return std::ranges::any_of(result, [](const Region& r) { return r.contains({0.5, 0.5}); });
+    };
+
+    const Polyline tailed = Polyline::fromPoints(
+        {{0, 0}, {1, 0}, {1, 0.5}, {61, 0.5}, {61, 0.5001}, {1, 0.5001}, {1, 1}, {0, 1}}, true);
+    REQUIRE(tailed.isCounterClockwise());
+    Polyline turned = tailed;
+    turned.reverse();
+    // Here only the tail runs the wrong way, and there is more in it than in the square.
+    const Polyline crossed = Polyline::fromPoints(
+        {{0, 0}, {1, 0}, {1, 0.509}, {201, 0.509}, {201, 0.5}, {1, 0.5}, {1, 1}, {0, 1}}, true);
+    REQUIRE_FALSE(crossed.isCounterClockwise());
+
+    for (const double delta : {0.6, 0.1, -0.1}) {
+        INFO("offset by " << delta);
+        CHECK(keepsSquare(tailed, delta));
+        CHECK(keepsSquare(turned, delta));
+        CHECK(keepsSquare(crossed, delta));
+        CHECK_THAT(
+            totalArea(offset({Region{turned, {}}, beside}, delta, options)),
+            WithinAbs(totalArea(offset({Region{tailed, {}}, beside}, delta, options)), 1e-6));
+    }
+}
+
 TEST_CASE("offset keeps a long mitred corner and adds nothing of its own", "[geom2d][clip]") {
     // For Clipper2, offset() puts a square on top of the set and takes it out of the result again.
     const Regions spike{Region{Polyline::fromPoints({{-1, 0}, {1, 0}, {0, 10}}, true), {}}};
