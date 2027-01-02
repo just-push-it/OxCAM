@@ -23,6 +23,10 @@ the GitHub release takes its notes from it, so every release needs its section b
 - **Beside a square tab the tool goes down at the plunge feed** (#656). It went down at the cut feed
 - **A 2D contour cuts straight walls exactly straight** (#656). They ran up to 0.005 mm off toward the next
   corner, and the vertical lead arcs beside them came out as about 20 short lines. They are now one G2 or G3
+- **3D roughing no longer forgets stock that a deeper level left standing** (#653). On some parts, depending on
+  how they lie on the table, a rounding error made it lose a patch the tool could not get into deeper down, a
+  web beside a boss for example. It could then move over that patch at depth, or start its passes in other
+  places. Now it keeps off it and lifts where it has to. Most toolpaths stay as they are
 
 ### Fixes
 

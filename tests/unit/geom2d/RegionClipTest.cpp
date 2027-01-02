@@ -8,6 +8,7 @@
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
 #include <algorithm>
+#include <cmath>
 
 using namespace ocam;
 using namespace ocam::geom2d;
@@ -83,6 +84,121 @@ TEST_CASE("offset splits a region through a narrow neck", "[geom2d][clip]") {
                                    Regions{Region{Polyline::rectangle({10, 4}, {14, 6}), {}}});
     REQUIRE(dumbbell.size() == 1);
     CHECK(offset(dumbbell, -1.5, {1e-4}).size() == 2);
+}
+
+TEST_CASE("offset with a reversed sliver on top is not inside out", "[geom2d][clip]") {
+    // Clipper2 takes the direction of the topmost loop for that of the whole set. With a hairline
+    // up there that runs clockwise, shapes to shrink a little vanished, and of shapes to grow next
+    // to nothing was left.
+    const auto loop = [](std::vector<Vec2> pts) {
+        return Polyline::fromPoints(std::move(pts), true);
+    };
+    const std::vector<Polyline> slivers{
+        loop({{2, 15}, {4, 15.0001}, {6, 15}}),   // 2e-4 mm²
+        loop({{2, 15}, {3, 15.000001}, {4, 15}}), // 1e-6 mm²
+        // Anticlockwise as it is, clockwise once rounded to Clipper2's 1e-6 mm.
+        loop({{2, 15.00000049}, {6, 15.00000151}, {5, 15.0000014}}),
+    };
+    REQUIRE_FALSE(slivers[0].isCounterClockwise());
+    REQUIRE_FALSE(slivers[1].isCounterClockwise());
+    REQUIRE(slivers[2].isCounterClockwise());
+
+    const Region plain = square(0, 0, 10);
+    Region holed = plain;
+    Polyline hole = Polyline::rectangle({4, 4}, {6, 6});
+    hole.reverse();
+    holed.holes.push_back(hole);
+
+    for (const Region& shape : {plain, holed}) {
+        const double shrunk = totalArea(offset({shape}, -0.1));
+        const double grown = totalArea(offset({shape}, 0.1));
+        for (std::size_t k = 0; k < slivers.size(); ++k) {
+            INFO((shape.holes.empty() ? "square" : "square with a hole") << ", sliver " << k);
+            Polyline turned = slivers[k];
+            turned.reverse();
+            for (const Polyline& sliver : {slivers[k], turned}) {
+                // Grown, the sliver is a strip 0.2 mm wide with round ends.
+                const double strip = 0.2 * sliver.bounds().size().x() + kPi * 0.01;
+                const Region hairline{sliver, {}};
+                for (const Regions& set : {Regions{shape, hairline}, Regions{hairline, shape}}) {
+                    const Regions smaller = offset(set, -0.1);
+                    CHECK(smaller.size() == 1);
+                    CHECK_THAT(totalArea(smaller), WithinAbs(shrunk, 1e-6));
+                    const Regions bigger = offset(set, 0.1);
+                    CHECK(bigger.size() == 2);
+                    CHECK_THAT(totalArea(bigger), WithinAbs(grown + strip, 2e-3));
+                }
+            }
+        }
+    }
+}
+
+TEST_CASE("offset with a hole on top is not inside out", "[geom2d][clip]") {
+    // A hole runs clockwise, and rounding can put one above its outer loop: here a corner of it by
+    // a millionth of a millimetre.
+    const auto notched = [](double top) {
+        return Regions{Region{Polyline::rectangle({0, 0}, {10, 10}),
+                              {Polyline::fromPoints({{4, 4}, {5, top}, {6, 4}}, true)}}};
+    };
+    for (const double delta : {-0.1, 0.1}) {
+        const double below = totalArea(offset(notched(9.999999), delta));
+        REQUIRE(below > 80.0);
+        CHECK_THAT(totalArea(offset(notched(10.000001), delta)), WithinAbs(below, 1e-3));
+    }
+
+    // And here a round one, in a ring thinner than the chords its circles are cut into.
+    Polyline inner = Polyline::circle({0, 0}, 5.7195);
+    inner.reverse();
+    const Region ring{Polyline::circle({0, 0}, 5.72), {inner}};
+    const Regions both{ring, square(100, -5, 10)};
+    CHECK_THAT(totalArea(offset(both, -0.1)), WithinAbs(9.8 * 9.8, 1e-3));
+    CHECK_THAT(totalArea(offset(both, 0.1)),
+               WithinAbs(100.0 + 4.0 + kPi * 0.01 + 2.0 * kPi * 5.72 * 0.2, 0.05));
+}
+
+TEST_CASE("offset of outlines without any width", "[geom2d][clip]") {
+    // On Clipper2's grid these have no area, so no direction either: shrunk, they came out grown.
+    const auto flat = [](double y) {
+        return Region{Polyline::fromPoints({{2, y}, {6, y}, {4, y + 1e-7}}, true), {}};
+    };
+    CHECK(offset({flat(15)}, -0.1).empty());
+    CHECK(offset({flat(15), flat(20)}, -0.1).empty());
+    CHECK(offset({flat(15), flat(20)}, 0.1).size() == 2);
+
+    // Far from the origin the area Clipper2 works out is a rounding error. This one comes out
+    // clockwise both ways round, and on top of a square it turned that inside out.
+    const double y = 200.000049;
+    const Region line{
+        Polyline::fromPoints({{32, y}, {3.555555, y}, {160.999999, y}, {141, y}}, true), {}};
+    CHECK_THAT(totalArea(offset({square(0, 0, 10), line}, -0.1)), WithinAbs(9.8 * 9.8, 1e-3));
+    CHECK(totalArea(offset({square(0, 0, 10), line}, 0.1)) > 104.0);
+}
+
+TEST_CASE("offset takes a loop for what it is, whichever way it runs", "[geom2d][clip]") {
+    Region clockwise = square(0, 0, 10); // a profile typed in from the other end, say
+    clockwise.outer.reverse();
+    const double grown = totalArea(offset({square(0, 0, 10)}, 0.1));
+    CHECK_THAT(totalArea(offset({clockwise}, -0.1)), WithinAbs(9.8 * 9.8, 1e-3));
+    CHECK_THAT(totalArea(offset({clockwise}, 0.1)), WithinAbs(grown, 1e-3));
+    for (const double y : {1.0, -1.0}) { // the other square is the higher one, the lower one
+        const Regions both{clockwise, square(20, y, 10)};
+        CHECK_THAT(totalArea(offset(both, -0.1)), WithinAbs(2.0 * 9.8 * 9.8, 1e-3));
+        CHECK_THAT(totalArea(offset(both, 0.1)), WithinAbs(2.0 * grown, 1e-3));
+    }
+    const Region holed{Polyline::rectangle({0, 0}, {10, 10}),
+                       {Polyline::rectangle({4, 4}, {6, 6})}};
+    const double inset = totalArea(offset({holed}, -0.5, {1e-4}));
+    CHECK_THAT(inset, WithinAbs(9.0 * 9.0 - 8.0 - kPi * 0.25, 1e-3));
+}
+
+TEST_CASE("offset keeps a long mitred corner and adds nothing of its own", "[geom2d][clip]") {
+    // For Clipper2, offset() puts a square on top of the set and takes it out of the result again.
+    const Regions spike{Region{Polyline::fromPoints({{-1, 0}, {1, 0}, {0, 10}}, true), {}}};
+    const Regions grown = offset(spike, 5.0, {1e-3, JoinStyle::Miter, 12.0});
+    REQUIRE(grown.size() == 1);
+    CHECK_THAT(grown[0].bounds().max.y(), WithinAbs(10.0 + 5.0 * std::sqrt(101.0), 1e-3));
+    CHECK(offset(spike, 500.0).size() == 1);
+    CHECK(offset(spike, 0.0).size() == 1);
 }
 
 TEST_CASE("booleans", "[geom2d][clip]") {

@@ -186,6 +186,28 @@ c2::JoinType toJoin(JoinStyle j) {
     return c2::JoinType::Round;
 }
 
+// The regions' loops, each in the direction of what it is: outer loops anticlockwise, holes
+// clockwise. Slivers stay as they are: rounding decides which way they run, and a hairline comes
+// out the same either way.
+c2::PathsD directedPaths(const Regions& regions, double chordTolerance) {
+    c2::PathsD paths;
+    const auto add = [&](const Polyline& loop, bool hole) {
+        c2::PathD path = toPath(loop, chordTolerance);
+        const double area = c2::Area(path);
+        if (hole ? area > kSliverArea : area < -kSliverArea) {
+            std::reverse(path.begin(), path.end());
+        }
+        paths.push_back(std::move(path));
+    };
+    for (const Region& region : regions) {
+        add(region.outer, false);
+        for (const Polyline& hole : region.holes) {
+            add(hole, true);
+        }
+    }
+    return paths;
+}
+
 Regions boolean(c2::ClipType type, const Regions& a, const Regions& b, const ClipOptions& o) {
     c2::PolyTreeD tree;
     c2::BooleanOp(type, c2::FillRule::NonZero, toPaths(a, o.chordTolerance),
@@ -196,9 +218,22 @@ Regions boolean(c2::ClipType type, const Regions& a, const Regions& b, const Cli
 } // namespace
 
 Regions offset(const Regions& regions, double delta, const ClipOptions& options) {
-    const c2::PathsD inflated = c2::InflatePaths(
-        toPaths(regions, options.chordTolerance), delta, toJoin(options.join), c2::EndType::Polygon,
-        options.miterLimit, kDecimals, options.chordTolerance);
+    c2::PathsD paths = directedPaths(regions, options.chordTolerance);
+    const c2::RectD box = c2::GetBounds(paths);
+    if (!box.IsValid()) {
+        return {}; // not a single point
+    }
+    // Clipper2 takes the direction of the topmost loop for that of the whole set. Where that is a
+    // hairline that rounding has reversed, every shape comes out inside out: what should shrink a
+    // little vanishes. So a square of our own goes on top, out of reach of the rest, and what
+    // becomes of it is left out.
+    const double top = box.bottom; // (Clipper2's y runs down.)
+    const double reach = std::max(options.miterLimit, 2.0) * std::abs(delta) + 1.0;
+    const double y = top + 2.0 * reach;
+    paths.push_back({{0.0, y}, {1.0, y}, {1.0, y + 1.0}, {0.0, y + 1.0}});
+    c2::PathsD inflated = c2::InflatePaths(paths, delta, toJoin(options.join), c2::EndType::Polygon,
+                                           options.miterLimit, kDecimals, options.chordTolerance);
+    std::erase_if(inflated, [&](const c2::PathD& path) { return path.front().y > top + reach; });
     // Rebuild nesting (and merge anything that grew together).
     c2::PolyTreeD tree;
     c2::BooleanOp(c2::ClipType::Union, c2::FillRule::NonZero, inflated, {}, tree, kDecimals);

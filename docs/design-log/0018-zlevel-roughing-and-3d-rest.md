@@ -546,6 +546,22 @@ point of the swept tool over a ray at p is min over t of z(t) + lo(d(t)), which 
 A golden-section search over the part of the move within reach finds it. Rays already below the
 lower bound z_min + lo(d_min) are skipped. X/Y rays and multi-span tools keep the stepped sweep.
 
+## Slivers whose outline runs backwards
+
+The stock left standing comes out of polygon booleans with hairline slivers in it, which are
+dropped by shrinking the outlines by 0.02 mm and growing them again (`geom2d::offset`, Clipper2).
+Clipper2 tells the inside from the outside by the direction an outline runs in, and takes the
+direction of the topmost outline for the whole set. Rounding to 1e-6 mm can turn a sliver's outline
+round. With such a sliver on top everything was read inside out, and shrunk by 0.02 mm it all
+vanished: on the pocket part of #371 a patch of 94 mm² that a deeper level had not been able to get
+into, so that links at depth no longer kept off it. Which sliver is on top depends on how the part
+lies on the table.
+
+`geom2d::offset` now puts a 1 mm square of its own on top, out of reach of the rest, and leaves what
+becomes of it out of the result. An outline over 1e-6 mm² is given the direction of what it is in
+its region, the outer one or a hole. Slivers stay as they are: a hairline grows into the same
+round-ended strip whichever way it runs.
+
 ## Sources
 
 - M. Held (1991), Choi & Jerard (1998), and DL-0007, DL-0012, DL-0013, DL-0016.
