@@ -228,10 +228,15 @@ CutterReplay replayCutter(const Toolpath& path, const geom2d::Aabb2& outline, do
                           double toolRadius, double step, double z, double film) {
     CutterReplay out{CutStock(outline, top, toolRadius), {}, {}, {}};
     Vec3 at = path.start;
-    std::optional<Vec3> helix; // the centre of the last, until the tool leaves its circle
+    std::optional<Vec3> helix; // the entry's centre, while the tool is on its circle
     for (std::size_t i = 0; i < path.moves.size(); ++i) {
         const Move& move = path.moves[i];
         const Vec3 start = std::exchange(at, move.end);
+        // A ramp or a helix, then the turn at depth round the same centre.
+        const bool entry =
+            move.feedClass == FeedClass::Ramp ||
+            (helix && move.isArc() && (move.center - *helix).head<2>().norm() < 1e-9);
+        helix = entry && move.isArc() ? std::optional(move.center) : std::nullopt;
         if (move.kind == MoveKind::Rapid) {
             if (meetsOnRapid(out.stock, start, move.end, film)) {
                 out.rapidsInStock.push_back(i);
@@ -242,12 +247,8 @@ CutterReplay replayCutter(const Toolpath& path, const geom2d::Aabb2& outline, do
         if (length < 1e-9 && move.end.z() < start.z() && out.stock.meets(move.end, film)) {
             out.plungesInStock.push_back(i);
         }
-        if (move.feedClass == FeedClass::Ramp) {
-            helix = move.isArc() ? std::optional(move.center) : std::nullopt;
-        } else if (helix && move.isArc() && (move.center - *helix).head<2>().norm() < 1e-9) {
-            // its last turn, at depth
-        } else if (length >= 1e-9 && std::abs(move.end.z() - start.z()) < kSameHeight &&
-                   (std::isnan(z) || std::abs(move.end.z() - z) < kSameHeight)) {
+        if (!entry && length >= 1e-9 && std::abs(move.end.z() - start.z()) < kSameHeight &&
+            (std::isnan(z) || std::abs(move.end.z() - z) < kSameHeight)) {
             const int parts = static_cast<int>(std::ceil(length / step));
             for (int k = 1; k <= parts; ++k) {
                 // Cut as far as here, then read the tool's edge as it stands.

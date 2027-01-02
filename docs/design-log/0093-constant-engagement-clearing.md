@@ -449,7 +449,7 @@ a 0.05 mm grid, facing along chords. It read a few degrees high, and was allowed
   piece at 5 mm², the load keeps to the limit beside the wedges left in its corners, one of which was
   lost from the record (`dropSpecks`).
 - **`LevelTracingTest.cpp`**: the depth field, the arcs and the stock's load on cases worked out by
-  hand.
+  hand. **`CutterReplayTest.cpp`**: the replay itself, on cuts of a known load.
 
 `[.benchmark]` (run by hand) prints the same measurements for the ten shapes, and
 `OCAM_BENCH_SVG=<dir>` draws each run (material, cuts, leads, links, what is left, places over the
@@ -511,10 +511,10 @@ Further, each with both tracings:
   side by side, and what a bigger tool leaves on them) with 6, 10 and 16 mm end mills, limits of a tenth
   and four tenths of the diameter, fine steps of 0.5, 1 and 2 mm and steps down of 5 and 12 mm, 984 jobs:
   time 171,349 to 154,842 s, lifts 17,501 to 12,375, left 1,250,169 to 1,232,738 mm³, plunges into stock
-  329 to 0 and rapids through it 8 to 0. More than 1° over the limit: 2,878 mm in 285 jobs, up to 143°
-  over, to 4.7 mm in 22. Now 62 jobs take over 5 % longer, 17 of them 20 to 56 %. Nearly all of those 17
-  have two bosses side by side, where the first tracing took many of the fine steps round one of them
-  only. Thirteen leave over 2 mm³ more, 43 of 1,469 mm³ at worst.
+  (over 0.2 mm in at the tool's edge) 260 to 0 and rapids through it 4 to 0. More than 1° over the limit:
+  2,878 mm in 285 jobs, up to 143° over, to 4.7 mm in 22. Now 62 jobs take over 5 % longer, 17 of them 20
+  to 56 %. Nearly all of those 17 have two bosses side by side, where the first tracing took many of the
+  fine steps round one of them only. Thirteen leave over 2 mm³ more, 43 of 1,469 mm³ at worst.
 - **Seven of those shapes with fifteen settings changed in turn** (420 jobs): time 99,189 to 83,547 s,
   lifts 14,338 to 8,449. Now 43 take over 5 % longer, 35 % at worst. Left 521,868 to 513,046 mm³,
   not counting the four that plunge into a closed pocket, which is then left whole; 604 mm³ more at worst,
