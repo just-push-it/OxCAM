@@ -1160,21 +1160,28 @@ ContourSelection contourOutlines(const Document& doc, const Setup& setup, const 
     };
     // With Bottom on the selected geometry a 2D contour takes each outline to its own height.
     const bool ownBottoms = !byHeight && hasOwnBottoms(op);
-    const auto sameBottom = [&](double a, double b) {
-        return !ownBottoms || std::abs(a - b) <= kSameBottom;
+    // Whether one at `z` joins those from `low` to `high`.
+    const auto sameBottom = [&](double low, double high, double z) {
+        return !ownBottoms || std::max(high, z) - std::min(low, z) <= kSameBottom;
     };
-    std::vector<std::pair<long long, ContourOutline>> groups; // (height in um or 0, outline)
+    struct Group {
+        long long level; ///< The height in um (chamfers), or 0.
+        double high;     ///< The highest of its outlines; the lowest is the outline's own z.
+        ContourOutline g;
+    };
+    std::vector<Group> groups;
     const auto add = [&](const cad::FaceOutline& outline, GeometrySide side) {
         const long long level = byHeight ? std::llround(outline.z * 1000.0) : 0;
-        for (auto& [l, g] : groups) {
-            if (l == level && g.side == side && sameBottom(g.outline.z, outline.z) &&
+        for (auto& [l, high, g] : groups) {
+            if (l == level && g.side == side && sameBottom(g.outline.z, high, outline.z) &&
                 (byHeight || !nested(g.outline.regions, outline.regions, tol))) {
                 g.outline.regions = geom2d::unite(g.outline.regions, outline.regions, {tol});
                 g.outline.z = std::min(g.outline.z, outline.z);
+                high = std::max(high, outline.z);
                 return;
             }
         }
-        groups.push_back({level, ContourOutline{outline, side}});
+        groups.push_back({level, outline.z, ContourOutline{outline, side}});
     };
     // The closed loops of a 2D contour's edges, each an outline of its own.
     const auto addLoops = [&](const Uuid& modelId, const std::vector<int>& indices,
@@ -1183,13 +1190,26 @@ ContourSelection contourOutlines(const Document& doc, const Setup& setup, const 
         const Transform3 toWcs = modelToWcs(*doc.project().findModel(modelId), setup);
         struct Loops {
             GeometrySide side;
-            double z;
+            double z;    ///< The lowest.
+            double high; ///< The highest.
             std::vector<geom2d::Polyline> paths;
         };
         std::vector<Loops> found;
         std::vector<cad::EdgeChain> chains = cad::edgeChains(model, indices, toWcs, tol);
-        if (chains.empty()) {
-            throw userError("a selected edge runs along the tool axis: there is no outline to cut");
+        // An edge along the tool axis is a point seen from above: nothing to cut, unless it only
+        // joins two others of an outline that goes up a step.
+        for (const int index : indices) {
+            if (!cad::edgeChains(model, {index}, toWcs, tol).empty()) {
+                continue;
+            }
+            const Vec3 at =
+                toWcs * cad::signatureOf(model, cad::SubShapeType::Edge, index).centroid;
+            if (std::none_of(chains.begin(), chains.end(), [&](const cad::EdgeChain& c) {
+                    return geom2d::closestPoint(c.path, at.head<2>()).distance <= 3.0 * tol;
+                })) {
+                throw userError(
+                    "a selected edge runs along the tool axis: there is no outline to cut");
+            }
         }
         if (std::any_of(chains.begin(), chains.end(),
                         [](const cad::EdgeChain& c) { return !c.path.isClosed(); })) {
@@ -1227,12 +1247,13 @@ ContourSelection contourOutlines(const Document& doc, const Setup& setup, const 
                 on = closedLoopSide(model, toWcs, chain.path, chain.z);
             }
             const auto same = std::find_if(found.begin(), found.end(), [&](const Loops& l) {
-                return l.side == on && sameBottom(l.z, chain.z);
+                return l.side == on && sameBottom(l.z, l.high, chain.z);
             });
             if (same == found.end()) {
-                found.push_back({on, chain.z, {std::move(chain.path)}});
+                found.push_back({on, chain.z, chain.z, {std::move(chain.path)}});
             } else {
                 same->z = std::min(same->z, chain.z);
+                same->high = std::max(same->high, chain.z);
                 same->paths.push_back(std::move(chain.path));
             }
         }
@@ -1319,8 +1340,8 @@ ContourSelection contourOutlines(const Document& doc, const Setup& setup, const 
         }
     }
     std::vector<ContourOutline>& out = selection.closed;
-    for (auto& [level, g] : groups) {
-        out.push_back(std::move(g));
+    for (Group& group : groups) {
+        out.push_back(std::move(group.g));
     }
     std::stable_sort(out.begin(), out.end(), [](const ContourOutline& a, const ContourOutline& b) {
         return a.outline.z > b.outline.z;

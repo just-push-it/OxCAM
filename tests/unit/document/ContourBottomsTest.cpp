@@ -363,5 +363,20 @@ TEST_CASE("outlines inside one another are each cut on their own side",
         both.push_back(upright.front());
         CHECK_THROWS_WITH(part.generate(part.contour(both, bottom)),
                           ContainsSubstring("tool axis"));
+        // Also on the same side, chained together with it: the block's own corners.
+        for (const ShapeRef& edge : upright) {
+            const Vec3& at = edge.signature.centroid;
+            if (at.x() > 1e-6) {
+                continue;
+            }
+            both = picked({pocket});
+            both.push_back(edge);
+            for (ShapeRef& ref : both) {
+                ref.side = GeometrySide::Inside;
+            }
+            INFO("edge at X" << at.x() << " Y" << at.y());
+            CHECK_THROWS_WITH(part.generate(part.contour(both, bottom)),
+                              ContainsSubstring("tool axis"));
+        }
     }
 }
