@@ -5,6 +5,8 @@
 
 #include "ocam/cad/Model.hpp"
 
+#include <ocam/geom2d/Region.hpp>
+
 #include <Message_ProgressIndicator.hxx>
 #include <Message_ProgressScope.hxx>
 #include <NCollection_IndexedMap.hxx>
@@ -34,6 +36,14 @@ struct TurnedBounds {
     std::map<std::array<double, 9>, geom3d::Aabb3> byAxes; ///< By the axes' numbers.
 };
 
+/// axialEnvelope() in the frames it was asked for, kept: each turning operation asks for it several
+/// times, and a part with a hole across the axis takes seconds.
+struct TurnedOutlines {
+    std::mutex mutex;
+    /// By the frame's numbers and the tolerance.
+    std::map<std::array<double, 13>, geom2d::Regions> byFrame;
+};
+
 struct Model::Impl {
     TopoDS_Shape shape;
     /// Model::info(), worked out once: a model's shape never changes, and its exact bounds,
@@ -44,6 +54,7 @@ struct Model::Impl {
     };
     std::shared_ptr<InfoCache> info = std::make_shared<InfoCache>();
     std::shared_ptr<TurnedBounds> turned = std::make_shared<TurnedBounds>();
+    std::shared_ptr<TurnedOutlines> outlines = std::make_shared<TurnedOutlines>();
 };
 
 using ShapeIndexMap = NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher>;

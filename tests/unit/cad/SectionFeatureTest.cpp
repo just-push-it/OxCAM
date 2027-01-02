@@ -18,6 +18,7 @@
 #include <array>
 #include <cmath>
 #include <filesystem>
+#include <future>
 #include <vector>
 
 using namespace ocam;
@@ -343,6 +344,63 @@ TEST_CASE("a cross hole into a bore leaves the bore's outline as it is without i
         CHECK_THAT(nearest, WithinAbs(8.0, 5e-3));
         CHECK_THAT(geom2d::totalArea(cad::axialEnvelope(part, Transform3::Identity(), 1e-3)),
                    WithinAbs(60.0 * 20.0 - 35.0 * 8.0, 0.1));
+    }
+}
+
+TEST_CASE("a part keeps its turned outline for each frame it is asked in",
+          "[cad][section][envelope]") {
+    // Ø20, 30 long, with a Ø4 hole across it.
+    const auto make = [] {
+        return cad::subtracted(cad::cylinderSolid(Vec3::Zero(), Vec3::UnitZ(), 10.0, 30.0),
+                               cad::cylinderSolid(Vec3(-20, 0, 12), Vec3::UnitX(), 2.0, 40.0));
+    };
+    struct Asked {
+        Transform3 frame;
+        double tolerance;
+    };
+    const auto turned = [](double angle, const Vec3& axis) {
+        return Transform3(Eigen::AngleAxisd(angle, axis));
+    };
+    const std::vector<Asked> asked{
+        {Transform3::Identity(), 1e-3},
+        {Transform3::Identity(), 1e-2},
+        {Transform3(Eigen::Translation3d(0, 0, -30)), 1e-3}, // zero at the front
+        {turned(kPi, Vec3::UnitX()), 1e-3},                  // end for end
+        {turned(0.3, Vec3::UnitZ()), 1e-3},
+        {turned(kPi / 2.0, Vec3::UnitY()), 1e-2}, // turning about the hole
+    };
+    const auto same = [](const geom2d::Regions& a, const geom2d::Regions& b) {
+        return std::ranges::equal(a, b, [](const geom2d::Region& x, const geom2d::Region& y) {
+            return x.outer == y.outer && x.holes == y.holes;
+        });
+    };
+    // Each as a part that was asked nothing before makes it.
+    std::vector<geom2d::Regions> alone;
+    for (const Asked& a : asked) {
+        alone.push_back(cad::axialEnvelope(make(), a.frame, a.tolerance));
+        for (std::size_t i = 0; i + 1 < alone.size(); ++i) {
+            CHECK_FALSE(same(alone[i], alone.back()));
+        }
+    }
+    const cad::Model part = make();
+    const cad::Model copy = part.independentCopy();
+    std::vector<std::future<std::vector<geom2d::Regions>>> threads;
+    for (const cad::Model* model : {&part, &part, &copy}) {
+        threads.push_back(std::async(std::launch::async, [model, &asked] {
+            std::vector<geom2d::Regions> found;
+            for (const Asked& a : asked) {
+                found.push_back(cad::axialEnvelope(*model, a.frame, a.tolerance));
+            }
+            return found;
+        }));
+    }
+    for (auto& thread : threads) {
+        const std::vector<geom2d::Regions> found = thread.get();
+        for (std::size_t i = 0; i < asked.size(); ++i) {
+            CAPTURE(i);
+            CHECK(same(found[i], alone[i]));
+            CHECK(same(cad::axialEnvelope(part, asked[i].frame, asked[i].tolerance), alone[i]));
+        }
     }
 }
 
