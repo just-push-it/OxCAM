@@ -548,15 +548,15 @@ lower bound z_min + lo(d_min) are skipped. X/Y rays and multi-span tools keep th
 
 ## Slivers whose outline runs backwards
 
-The stock left standing comes out of polygon booleans with hairline slivers in it, which are
-dropped by shrinking the outlines by 0.02 mm and growing them again (`geom2d::offset`, Clipper2).
-Clipper2 tells the inside from the outside by the direction an outline runs in, and takes the
-direction of the topmost outline for the whole set. Rounding to 1e-6 mm can turn a sliver's outline
-round. With such a sliver on top everything was read inside out, and shrunk by 0.02 mm it all
-vanished: on the pocket part of #371 a patch of 94 mm² that a deeper level had not been able to get
-into, so that links at depth no longer kept off it. On a cavity turned 116.1° on the table, one link
-then went 2.5 mm at full depth through 50 mm³ of such a patch. Which sliver is on top depends on how
-the part lies.
+The stock that deeper levels left uncut comes out of polygon booleans with hairline slivers in it,
+which are dropped by shrinking the outlines by 0.02 mm and growing them again (`geom2d::offset`,
+Clipper2). Clipper2 tells the inside from the outside by the direction an outline runs in, and takes
+the direction of the topmost outline for the whole set. Rounding to 1e-6 mm can turn a sliver's
+outline round. With such a sliver on top everything was read inside out, and shrunk by 0.02 mm it
+all vanished: on the pocket part of #371 a patch of 94 mm² that a deeper level had not been able to
+get into, so that links at depth no longer kept off it. On a cavity turned 116.1° on the table, one
+link then went 2.5 mm at full depth through 50 mm³ of such a patch. Which sliver is on top depends
+on how the part lies.
 
 `geom2d::offset` now puts a 1 mm square of its own on top, out of reach of the rest, and leaves what
 becomes of it out of the result. An outline is given the direction of what it is in its region, the
