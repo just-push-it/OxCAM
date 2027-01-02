@@ -25,6 +25,7 @@
 #include <Message_ProgressScope.hxx>
 #include <STEPControl_Reader.hxx>
 #include <STEPControl_Writer.hxx>
+#include <ShapeProcess.hxx>
 #include <TopExp.hxx>
 #include <TopExp_Explorer.hxx>
 #include <TopoDS_Compound.hxx>
@@ -85,6 +86,26 @@ Model transferRoots(STEPControl_Reader& reader, std::string_view sourceName, Can
     return modelFromShape(shape);
 }
 
+/// Puts `shape` in the writer's STEP model; false when OpenCASCADE cannot.
+///
+/// The clean-up set here is the one OpenCASCADE's STEP controller starts with. The whole program
+/// shares that controller (so call this with a QuietMessages alive, for its lock), and reading an
+/// assembly (Assembly.cpp) replaces it with one that does no clean-up. Faces on cones that get
+/// smaller along their axis were then left out of the file without an error, and some round
+/// corners were written inside out. OpenCASCADE sets it itself from 8.0.1 on.
+bool transferShape(const TopoDS_Shape& shape, LengthUnit unit, STEPControl_Writer& writer) {
+    ShapeProcess::OperationsFlags cleanUp;
+    cleanUp.set(ShapeProcess::Operation::SplitCommonVertex);
+    cleanUp.set(ShapeProcess::Operation::DirectFaces);
+    writer.SetShapeProcessFlags(cleanUp);
+    writer.SetShapeFixParameters(DESTEP_Parameters::GetDefaultShapeFixParameters());
+
+    DESTEP_Parameters params;
+    params.WriteUnit = unit == LengthUnit::Inch ? UnitsMethods_LengthUnit_Inch
+                                                : UnitsMethods_LengthUnit_Millimeter;
+    return writer.Transfer(shape, STEPControl_AsIs, params) == IFSelect_RetDone;
+}
+
 } // namespace
 
 Model Model::importStepData(std::string_view stepText, std::string_view sourceName,
@@ -128,26 +149,19 @@ Model Model::importStep(const std::filesystem::path& path) {
 }
 
 void Model::exportStep(const std::filesystem::path& path, LengthUnit unit) const {
-    DESTEP_Parameters params;
-    params.WriteUnit = unit == LengthUnit::Inch ? UnitsMethods_LengthUnit_Inch
-                                                : UnitsMethods_LengthUnit_Millimeter;
     const QuietMessages quiet;
     STEPControl_Writer writer;
-    if (writer.Transfer(impl_->shape, STEPControl_AsIs, params) != IFSelect_RetDone ||
+    if (!transferShape(impl_->shape, unit, writer) ||
         writer.Write(utf8Path(path).c_str()) != IFSelect_RetDone) {
         throw Error(ErrorCode::Io, "failed to write STEP file: " + utf8Path(path));
     }
 }
 
 std::string Model::exportStepData(LengthUnit unit) const {
-    DESTEP_Parameters params;
-    params.WriteUnit = unit == LengthUnit::Inch ? UnitsMethods_LengthUnit_Inch
-                                                : UnitsMethods_LengthUnit_Millimeter;
     const QuietMessages quiet;
     STEPControl_Writer writer;
     std::ostringstream out;
-    if (writer.Transfer(impl_->shape, STEPControl_AsIs, params) != IFSelect_RetDone ||
-        writer.WriteStream(out) != IFSelect_RetDone) {
+    if (!transferShape(impl_->shape, unit, writer) || writer.WriteStream(out) != IFSelect_RetDone) {
         throw Error(ErrorCode::Io, "failed to write STEP data");
     }
     return std::move(out).str();

@@ -5,13 +5,18 @@
 #include "StepColours.hpp"
 
 #include <ocam/cad/Assembly.hpp>
+#include <ocam/cad/Primitives.hpp>
+#include <ocam/cad/Revolve.hpp>
 #include <ocam/foundation/Error.hpp>
+#include <ocam/foundation/Math.hpp>
+#include <ocam/geom2d/Region.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
 #include <filesystem>
 #include <optional>
+#include <regex>
 #include <string>
 #include <utility>
 #include <vector>
@@ -128,6 +133,50 @@ TEST_CASE("STEP files without structure split into solids", "[cad][import][assem
     cancelled.requestCancel();
     CHECK_THROWS_AS(cad::importStepAssembly(fixture("trunnion_machine.step"), cancelled, progress),
                     OperationCancelled);
+}
+
+TEST_CASE("a part written to STEP after an assembly was read keeps every face",
+          "[cad][import][assembly]") {
+    CancelToken cancel;
+    NullProgress progress;
+    REQUIRE(cad::importStepAssembly(fixture("vise_assembly.step"), cancel, progress).size() == 3);
+    // Turned, with a taper each way: one of the cones gets smaller along its axis.
+    const cad::Model turned =
+        cad::revolvedAboutZ({{0, 0}, {0, 10}, {10, 15}, {20, 15}, {30, 10}, {30, 0}});
+    // Milled, with a round-cornered pocket, as soft jaws are.
+    const double quarter = geom2d::bulgeFromSweep(0.5 * kPi);
+    const geom2d::Polyline outline({{{5, 0}, 0},
+                                    {{35, 0}, quarter},
+                                    {{40, 5}, 0},
+                                    {{40, 25}, quarter},
+                                    {{35, 30}, 0},
+                                    {{5, 30}, quarter},
+                                    {{0, 25}, 0},
+                                    {{0, 5}, quarter}},
+                                   true);
+    const cad::Model milled = cad::subtracted(cad::boxSolid(Vec3(-10, -10, -5), Vec3(60, 50, 15)),
+                                              cad::regionSolid({outline, {}}, 0.0, 12.0));
+    for (const cad::Model& part : {turned, milled}) {
+        const cad::ModelInfo was = part.info();
+        CAPTURE(was.faces);
+        const cad::ModelInfo back =
+            cad::Model::importStepData(part.exportStepData(), "part", cancel, progress).info();
+        CHECK(back.solids == 1);
+        CHECK(back.faces == was.faces);
+        CHECK(std::abs(back.volume - was.volume) < 1e-6 * was.volume);
+    }
+    // The pocket's four corners face their own axis. OxCAM turns a face the right way round when
+    // it reads the file, other programs may not, so this looks at the file itself.
+    const std::string text = milled.exportStepData();
+    static const std::regex face(R"(ADVANCED_FACE\('[^']*',\([^)]*\),\s*(#\d+),\s*\.([TF])\.\))");
+    int corners = 0;
+    for (std::sregex_iterator it(text.begin(), text.end(), face), end; it != end; ++it) {
+        if (text.find("\n" + (*it)[1].str() + " = CYLINDRICAL_SURFACE(") != std::string::npos) {
+            CHECK((*it)[2] == "F");
+            ++corners;
+        }
+    }
+    CHECK(corners == 4);
 }
 
 TEST_CASE("a colour set in the assembly never refuses a STEP file (#555)",
