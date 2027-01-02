@@ -44,8 +44,8 @@ run back the other way, as a zig-zag does.
 ## Approach
 
 **One side per trace.** The side is a property of each trace, not of the level. Whatever the
-trace does that depends on the side (which way it turns into the material, the half of the ring
-read for the engagement, the cleared side its lead arc comes from, the direction of the fronts
+trace does that depends on the side (which way it turns into the material, the side of the tool
+the engagement is read from, the cleared side its lead arc comes from, the direction of the fronts
 it starts on) uses the side of the trace being cut. Under Climb or Conventional every trace has
 that one side, so the paths are the same as today.
 
@@ -72,7 +72,7 @@ the finish of the level's walls, so it keeps the cut that gives the better finis
 
 **Engagement.** Nothing changes: each step of each trace is held under the limit, read on the
 side of that trace. A trace of the other side meets material cleared by the last one from the
-other side; the grid knows what is gone, so the trace reads it as it is.
+other side; the stock knows what is gone, so the trace reads it as it is.
 
 ## Sources
 
@@ -94,10 +94,11 @@ from the material left, not from a pattern.
 - Under Both, on each test scenario of DL-0093: the engagement stays within the limit as under
   Climb, and nothing within reach is left.
 - Over the ten scenarios together, Both takes less time and fewer lifts than Climb (1516 s and
-  41 lifts against 1561 s and 67 when this was written), and beside the side of the stock (the
-  round boss near the side) it lifts less than half as often. One scenario on its own can come
-  out a little either way: a trace taken on the other side changes the material the next ones
-  meet (the star boss 3% longer, the closed slot 2% shorter).
+  41 lifts against 1561 s and 67 when this was written, 1257 s and 39 against 1261 s and 66 since
+  Issue 653), and beside the side of the stock (the round boss near the side) it lifts less than half as
+  often. One scenario on its own can come out a little either way: a trace taken on the other side
+  changes the material the next ones meet (since Issue 653 the L boss 3% longer, the round boss 3%
+  shorter).
 - Top-view plots of Climb and Both side by side, before calling Both better.
 
 ## Known limitations

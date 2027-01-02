@@ -378,7 +378,9 @@ HeightsArea heightsArea(const Document& doc, const Setup& setup, const Operation
 // 109: a 2D contour cuts each outline to its own bottom with Bottom on the selected geometry, cuts
 // outlines inside one another each on its own side, and pocket walls with a radius at the foot from
 // inside (#661, DL-0153)
-inline constexpr int kToolpathRevision = 109;
+// 110: 3D roughing's passes are smooth: arcs tangent to one another, at the load limit (#653,
+// DL-0093)
+inline constexpr int kToolpathRevision = 110;
 
 /// The containment (strategies::kBoundaryToolKey) of an operation that machined outside its
 /// machining boundary, which is no longer offered (#373): none chosen yet. Generation refuses it.
