@@ -1782,7 +1782,7 @@ private:
         Regions reach;
         if (const auto room = roomFor(pocket.set, mouth)) {
             const double bottom = highestOf(pieces_, pocket.set) + p_.stockToLeaveZ;
-            reach = geom2d::offset(room->at(bottom).centres, r, clip_);
+            reach = geom2d::offset(room->centresWithoutObstacles(bottom), r, clip_);
             if (!p_.stockOutline.empty()) {
                 reach = geom2d::intersect(reach, p_.stockOutline, clip_);
             }
@@ -1957,7 +1957,7 @@ private:
         const Regions area = opening(set);
         job.room = roomFor(set, area);
         plan->room = job.room.get();
-        plan->allowed = job.room ? job.room->at(bottom).centres
+        plan->allowed = job.room ? job.room->centresWithoutObstacles(bottom)
                                  : geom2d::offset(area, -(r + p_.stockToLeaveXY), clip_);
         mouths_.push_back(job.floorZ);
         if (plan->allowed.empty()) {
@@ -2075,7 +2075,7 @@ toolpath::Toolpath pocketOn(const Regions& pocketArea, double topZ, double botto
 
     LevelsPlan plan;
     plan.room = room;
-    plan.allowed = room ? room->at(bottomZ + p.stockToLeaveZ).centres
+    plan.allowed = room ? room->centresWithoutObstacles(bottomZ + p.stockToLeaveZ)
                         : geom2d::offset(pocketArea, -(r + p.stockToLeaveXY), {tol});
     toolpath::Toolpath tp = beginToolpath(ctx, "pocket2d", pocketArea.front().bounds().center());
     if (plan.allowed.empty()) {

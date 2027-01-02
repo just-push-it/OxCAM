@@ -49,7 +49,8 @@ it does not rise there (`cad::floorRim`). So:
   the cut is not widened with the walls.
 - **The rest of the part is kept clear of.** What the part has above the level in the way out is taken off
   it with the radial stock to leave, and so are the areas Collisions avoids (DL-0034). A piece of the
-  way out that can then no longer be reached from the pocket is dropped.
+  way out that can then no longer be reached from the pocket is dropped. Whether the tool fits in the
+  pocket at all is asked without those areas: one over the floor only leaves the levels above it.
 - A ledge narrower than the tool is cut, with the tool's centre beside the part.
 
 ### A face beside the floor that was not picked

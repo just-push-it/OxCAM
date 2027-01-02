@@ -69,12 +69,13 @@ With a bull nose, the two passes in the middle of a pocket can end up further ap
 the tool. OxCAM adds a pass there on the floor, so no ridge is left. A ball end mill leaves ridges
 between all its passes: bring them down with a smaller stepover.
 
-Select several floors to cut several pockets in one operation. Each is cut to its own floor. With
+Select several floors to cut several pockets in one operation. With **Bottom** at **Selected
+geometry** each is cut to its own floor; any other Bottom cuts them all to that height. With
 **Order** at **By pocket** one pocket is finished before the next. **By level** cuts all of them at
-one height before going lower, which suits thin walls between pockets. In a stepped pocket, select every step: the whole opening
-is cleared down to the highest one, and the deeper ones go on from there. Step downs are spread
-over each depth, and the axial stock to leave stays on every floor. A pocket the tool does not fit
-in is left out, with a warning that gives its floor's Z.
+one height before going lower, which suits thin walls between pockets. In a stepped pocket, select
+every step: the whole opening is cleared down to the highest one, and the deeper ones go on from
+there. Step downs are spread over each depth, and the axial stock to leave stays on every floor. A
+pocket the tool does not fit in is left out, with a warning that gives its floor's Z.
 
 A pocket wide enough for the tool but too small for the **Entry** is left uncut too, with a warning
 that gives its floor's Z: use a smaller **Helix radius** or **Smallest helix radius**, or another

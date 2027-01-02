@@ -41,6 +41,9 @@ public:
     /// The levels of one pocket are asked for from the lowest up: each takes in where the tool goes
     /// below it.
     const LevelRoom& at(double z) const;
+    /// The `centres` there as if nothing was in the way: whether the tool fits in the pocket. An
+    /// obstacle at the floor does not keep it out of the levels above.
+    geom2d::Regions centresWithoutObstacles(double z) const;
 
     /// The top of the highest radius or chamfer at the foot of the walls (-infinity: none), and
     /// all of them seen from above. Drafted walls over them are not among them.
@@ -54,7 +57,7 @@ private:
         geom2d::Regions inside;
         geom2d::Regions all;
     };
-    LevelRoom roomAt(double z) const;
+    LevelRoom roomAt(double z, bool aroundObstacles) const;
     Area areaAt(double z, double floorZ) const;
     /// Everything beside `inside` across the `open` runs of its outlines.
     geom2d::Regions outside(const geom2d::Regions& inside,

@@ -1031,10 +1031,15 @@ Regions PocketRoom::coveredFromWall(const Regions& wide, const Walls& ring,
 
 const LevelRoom& PocketRoom::at(double z) const {
     const auto found = levels_.find(z);
-    return found != levels_.end() ? found->second : levels_.emplace(z, roomAt(z)).first->second;
+    return found != levels_.end() ? found->second
+                                  : levels_.emplace(z, roomAt(z, true)).first->second;
 }
 
-LevelRoom PocketRoom::roomAt(double z) const {
+Regions PocketRoom::centresWithoutObstacles(double z) const {
+    return p_.keepOut.empty() ? at(z).centres : roomAt(z, false).centres;
+}
+
+LevelRoom PocketRoom::roomAt(double z, bool aroundObstacles) const {
     const double floorZ = z - p_.stockToLeaveZ;
     // Rings of the tool's bottom: how far out each is, and how far above the tip. All of a flat
     // one, and of any over upright walls, is at the tip.
@@ -1070,6 +1075,9 @@ LevelRoom PocketRoom::roomAt(double z) const {
     LevelRoom room;
     // Around the obstacles at this height (DL-0034).
     const auto keepOutOf = [&](Regions& area) {
+        if (!aroundObstacles) {
+            return;
+        }
         for (const KeepOut& k : p_.keepOut) {
             if (k.at) {
                 area = geom2d::subtract(area, k.at(z), clip_);
