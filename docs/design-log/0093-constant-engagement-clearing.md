@@ -609,7 +609,9 @@ Six of the settings on the fourteen shapes above: 140.9 to 73.8 s.
 - **Necks hardly wider than the mill** keep what cannot be cut within the limit, for a smaller tool.
 - **With Entry at Plunge a closed pocket is left whole**, without a plunge or a message (Closed areas,
   above). The first tracing still went on at the fine and the flats' levels, by plunging into the stock
-  under them and cutting it at full width.
+  under them and cutting it at full width. A load limit of the tool's whole diameter would allow the
+  full-width cut after a plunge, but the planner keeps 1° under the limit, so the pocket is left there
+  too. (The first tracing plunged there and then cut nothing.)
 - **A level also cuts what the one above left over its own stock**, deeper than the step down then. At the
   end of a gap that narrows to the tool's width, for one, a level can get a little further in than the one
   above it. The depths of cut above come from this. The first tracing did the same.
