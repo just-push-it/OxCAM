@@ -129,11 +129,15 @@ limits.
 Each one contains `oxcam-gui`, `oxcam-cli`, the built-in posts and tool libraries, and the
 licence. The warning under [Status](#status) applies to these programs as well.
 
-Windows has an installer (`-setup.exe`) and a `.zip` with the same programs. The installer puts
-OxCAM in Program Files and the Start menu and opens `.ocam` and `.ocamtools` files with it. A
-newer one installs over it, and the uninstaller leaves your projects, settings and libraries.
-It is not signed yet, so Windows warns about an unknown publisher. To use the `.zip`, unpack it
-and run `bin\oxcam-gui.exe`.
+On Windows, install OxCAM from the [Microsoft Store](https://apps.microsoft.com/store/detail/9P9F45VCHVS7).
+Microsoft signs it and the Store keeps it up to date. The Store may get a version a few days after
+GitHub, because Microsoft reviews each one.
+
+GitHub Releases also has an installer (`-setup.exe`) and a `.zip` with the same programs. They are
+not signed, so Windows shows a warning about an unknown publisher. The installer puts OxCAM in
+Program Files and the Start menu and opens `.ocam` and `.ocamtools` files with it. A newer one
+installs over it, and the uninstaller leaves your projects, settings and libraries. To use the
+`.zip`, unpack it and run `bin\oxcam-gui.exe`.
 
 macOS 15 or newer (Apple silicon) has a `.dmg`: open it and drag OxCAM to Applications. It is
 signed, and Apple has checked it. The `.tar.gz` has the same programs without the app: unpack it
@@ -241,7 +245,8 @@ generic starting points, so check them against your tool vendor's data.
 3. Merge that, then push a tag that matches the version (`v0.3.0` for version 0.3.0). The
    [release workflow](.github/workflows/release.yml) refuses a tag without its changelog
    section or without the secrets that sign the macOS app, builds the downloads, tests the Windows
-   installer and the macOS app and publishes the release. Running
+   installer and the macOS app and publishes the release. Its notes start with the changelog section
+   and put the Microsoft Store link first for Windows. Running
    copies of OxCAM find it on their next daily check. The
    [docs workflow](.github/workflows/docs.yml) then adds the release's copy of the documentation,
    taken from the tag, and points `latest` at it.

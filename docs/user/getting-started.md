@@ -10,13 +10,19 @@ to the page that covers it in depth.
 
 ## Install
 
-Download OxCAM for your system from
+On Windows, install OxCAM from the
+[Microsoft Store](https://apps.microsoft.com/store/detail/9P9F45VCHVS7). For macOS and Linux, download it from
 [GitHub Releases](https://github.com/just-push-it/OxCAM/releases).
 
 ### Windows
 
-Run the installer, `OxCAM-<version>-Windows-AMD64-setup.exe`. It needs Windows 10 version 1903 or
-newer and an administrator's permission. It is not signed yet, so Windows warns about an unknown
+OxCAM in the [Microsoft Store](https://apps.microsoft.com/store/detail/9P9F45VCHVS7) needs Windows 10
+version 1903 or newer. Microsoft signs it and the Store keeps it up to date. The Store may get a
+version a few days after GitHub, because Microsoft reviews each one.
+
+You can also download the installer, `OxCAM-<version>-Windows-AMD64-setup.exe`, from
+[GitHub Releases](https://github.com/just-push-it/OxCAM/releases). It needs the same Windows and an
+administrator's permission. It is not signed, so Windows shows a warning about an unknown
 publisher: in "Windows protected your PC", choose **More info**, then **Run anyway**.
 
 The installer puts OxCAM in Program Files and in the Start menu. A double-click on a project
