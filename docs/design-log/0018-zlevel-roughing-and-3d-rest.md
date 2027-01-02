@@ -388,8 +388,9 @@ offset passes of the paragraph above (src/Clearing.cpp):
 7. **Closed areas without room.** Where neither a helix nor a ramp fits (a hole little bigger
    than the tool), the area is left uncut, never plunged into: a plunged tool is engaged over
    its whole front at the first move, which the limit forbids, so the plunge would only mark
-   the floor. The plunge entry, chosen, plunges. No warning (the maintainer's call: the tool
-   was the user's choice); the area shows in the simulation.
+   the floor. The plunge entry, chosen, plunged until 2027-01-01; now it does not either
+   (DL-0093). No warning (the maintainer's call: the tool was the user's choice); the area
+   shows in the simulation.
 8. **Wall inset.** The tool's centre keeps half a grid cell off the area's edge and the wall
    passes run a cell and a half inside it (a cell inside was tried: on the grid's edge half
    the points failed and the walls stalled), so a wall keeps the allowance plus up to that.
@@ -569,8 +570,8 @@ lower bound z_min + lo(d_min) are skipped. X/Y rays and multi-span tools keep th
   square pocket (a closed area, entered by a helix) are roughed with the engagement, replayed on
   a finer grid, within the limit everywhere away from entries, and with only the corner slivers
   left; a slot two diameters wide is cleared at a stepover of 0.8 D with nothing reported; a
-  hole too small for a helix is left, with no plunge, no cut and no warning, and plunged into
-  when the plunge entry is chosen; two pockets are cut level by level, or each through both
+  hole too small for a helix is left, with no plunge, no cut and no warning, also when the
+  plunge entry is chosen; two pockets are cut level by level, or each through both
   its levels with `order` = "areas". A round boss half a millimetre from the stock's side
   (`ClearingTest`, "a round boss next to the stock's side"): the passes along the side flow on
   round it, 13 entries near the boss against 23 when only a clear way was flowed along, under
@@ -615,8 +616,8 @@ lower bound z_min + lo(d_min) are skipped. X/Y rays and multi-span tools keep th
   several short passes with their own entries. Feeds are not adjusted. IP: IP-0004, not cleared
   by counsel.
 - **Plunge entry under the limit:** after a plunge every first move engages the tool's whole
-  front, so with the engagement limit a plunged area is not cleared (the helix is the entry
-  that works; the plunge is for areas with no room, at the user's choice).
+  front, so with the engagement limit a closed area is not cleared with the plunge entry, and
+  none is plunged into (DL-0093). The helix is the entry that works.
 - **A slot's two ends alternate:** the fronts advance in lockstep, pass by pass, so each slice
   at one end is followed by one at the other, with a link across the slot's cleared middle
   between them. Working one piece of material at a time finished an end before the other but

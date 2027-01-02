@@ -228,7 +228,7 @@ outline.
 | **Pass along walls** | On | A last pass along the walls at the radial stock to leave, which takes what the clearing left on them. Off is faster, and leaves what the clearing left on the walls for a later operation. |
 | **Smallest piece** | 0.3 mm² | Pieces of material smaller than this are left uncut. A larger value means fewer lifts; a smaller one leaves less for the finishing tool. |
 | **Rest machining** | Off | See [Rest machining](#rest-machining). |
-| **Entry** | **Helix (circular)** | **Helix (circular)**, **Ramp along path** or **Plunge**. Plunge needs a centre-cutting tool or a pre-drilled hole. |
+| **Entry** | **Helix (circular)** | **Helix (circular)**, **Ramp along path** or **Plunge**. Plunge leaves a closed pocket uncut: after a plunge into solid stock every cut is over the Load limit. With rest machining on, the tool can still go down in a hole that is already there and clearly wider than the tool. |
 | **Ramp angle** | The preset's ramp angle, else 2° | Angle of the ramp or helix, 0.1° to 45°. Shown with Helix and Ramp. |
 | **Helix radius** | 80% of the tool radius | Radius of the helical entry. Shown with Helix. |
 | **Smallest helix radius** | 30% of the tool radius | Where the helix or ramp does not fit a closed area, it shrinks, down to this radius. An area too small for it is left uncut. Shown with Helix and Ramp. |

@@ -148,7 +148,9 @@ struct LevelClearing {
     /// Under the Direction Both: each trace on whichever side starts cheaper (DL-0127); `climb`
     /// then gives the helix's and the pass along the walls' side.
     bool both = false;
-    EntryKind entry = EntryKind::Helix; ///< Into a closed area (no air to start from).
+    /// Into a closed area (no air to start from). Plunge: the area is left (`noEntry`), since no
+    /// cut would be within the limit after it.
+    EntryKind entry = EntryKind::Helix;
     double rampAngle = 0.0;
     std::optional<double> helixRadius; ///< [mm]; unset: kHelixRadiusShare r.
     /// The smallest a helix or ramp into a closed area shrinks to [mm]; unset:
@@ -245,7 +247,8 @@ private:
 
 struct ClearingReport {
     bool cutAnything = false;
-    /// A closed area left uncut: neither a helix nor a ramp fits in it (a point inside).
+    /// A closed area left uncut: neither a helix nor a ramp fits in it, or the entry is a plunge (a
+    /// point inside).
     std::optional<Vec2> noEntry;
     /// The level's material left standing (pieces too small or thin to chase, material the
     /// passes could not take), in stock space: not cut, for the levels under it.

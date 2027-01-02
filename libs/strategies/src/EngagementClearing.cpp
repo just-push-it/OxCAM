@@ -369,14 +369,15 @@ void LevelClearer::cutMaterial() {
         const std::optional<Start> start = nextStart(fronts, failed);
         if (!start) {
             if (!triedClosed && !cutter_.cutAnything()) {
-                // A closed area: no tool centre is clear of the material. (Where the tool could be
-                // brought beside it, but nothing could be taken from there, only where the entry
-                // goes into solid material.)
+                // A closed area: no tool centre is clear of the material, or nothing could be taken
+                // from where one is. That is a hole drilled there, too narrow for the tool to turn
+                // in within the limit, or slivers round an area clear in its middle: the entry is
+                // made only where there is stock round it.
                 triedClosed = true;
                 const std::optional<Pose> from =
                     cutter_.enterClosed(beside ? &remains_.open() : nullptr);
                 if (!from) {
-                    break; // no room for it, or nothing may follow: the area is left
+                    break; // no room for it, no stock there, or a plunge: the area is left
                 }
                 // On round from the helix's end, spiralling out (the trace's rule does it).
                 side_ = in_.climb;

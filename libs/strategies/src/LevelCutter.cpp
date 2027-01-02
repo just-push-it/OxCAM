@@ -554,7 +554,7 @@ std::optional<std::pair<Vec2, double>> LevelCutter::middle() const {
     return std::pair(geom2d::interiorPoint(deepest.front(), scale_.tol), lo);
 }
 
-std::optional<Pose> LevelCutter::enterClosed(const Regions* solid) {
+std::optional<Pose> LevelCutter::enterClosed(const Regions* stock) {
     const auto found = middle();
     if (!found) {
         return std::nullopt;
@@ -563,47 +563,42 @@ std::optional<Pose> LevelCutter::enterClosed(const Regions* solid) {
     const geom2d::ClipOptions coarse{scale_.coarse};
     const double radius =
         std::min(in_.helixRadius.value_or(kHelixRadiusShare * scale_.radius), room - scale_.cell);
-    if (solid != nullptr &&
-        !anyContains(geom2d::offset(*solid,
-                                    -(scale_.radius + std::max(radius, 0.0) - 1.5 * scale_.cell),
-                                    coarse),
-                     c, scale_.tol)) {
+    if (stock != nullptr) {
+        constexpr int looks = 72;
+        const double reach = scale_.radius + std::max(radius, 0.0) - 1.5 * scale_.cell;
+        int in = 0;
+        for (int k = 0; k < looks; ++k) {
+            in += anyContains(*stock, c + reach * unit(kTwoPi * k / looks), scale_.tol) ? 1 : 0;
+        }
+        if (4 * in < looks) {
+            return std::nullopt;
+        }
+    }
+    // (A plunge is not made: no cut could follow it within the limit.)
+    if (in_.entry == EntryKind::Plunge ||
+        radius < in_.minHelixRadius.value_or(kMinHelixRadiusShare * scale_.radius)) {
+        noEntry_ = c;
         return std::nullopt;
     }
     // The height the entry comes down to at rapid: the approach height, but for what may stand
     // above it, left by the levels above, or within the feed clearance of the part's allowance
     // over the part (rest roughing), where the tool comes down from `nearPartZ` as a link's
     // entry does (DL-0018).
-    const auto downTo = [&](double reach) {
-        if (!in_.tall.empty() &&
-            anyContains(geom2d::offset(in_.tall, reach, coarse), c, scale_.tol)) {
-            return in_.tallTop;
-        }
-        if (in_.nearPartZ > in_.approachZ + 1e-9 &&
-            anyContains(geom2d::offset(in_.forbidden, ctx_.heights.feedClearance + reach, coarse),
-                        c, scale_.tol)) {
-            return in_.nearPartZ;
-        }
-        return in_.approachZ;
-    };
-    if (in_.entry == EntryKind::Plunge) {
-        b_.rapidAbove(c, in_.retract, downTo(0.0));
-        b_.feed(Vec3(c.x(), c.y(), in_.z), FeedClass::Plunge, ctx_.feeds.plunge);
-        stock_.cutAt(c);
-        ways_.push_back({c, c});
-        cutAnything_ = true;
-        return std::nullopt; // no move from there is within the limit
-    }
-    if (radius < in_.minHelixRadius.value_or(kMinHelixRadiusShare * scale_.radius)) {
-        noEntry_ = c;
-        return std::nullopt;
+    double down = in_.approachZ;
+    if (!in_.tall.empty() && anyContains(geom2d::offset(in_.tall, radius, coarse), c, scale_.tol)) {
+        down = in_.tallTop;
+    } else if (in_.nearPartZ > in_.approachZ + 1e-9 &&
+               anyContains(
+                   geom2d::offset(in_.forbidden, ctx_.heights.feedClearance + radius, coarse), c,
+                   scale_.tol)) {
+        down = in_.nearPartZ;
     }
     // Anticlockwise for climbing (the material outside, on the right).
     Polyline circle = Polyline::circle(c, radius);
     if (!in_.climb) {
         circle.reverse();
     }
-    b_.rapidAbove(circle.vertices().front().p, in_.retract, downTo(radius));
+    b_.rapidAbove(circle.vertices().front().p, in_.retract, down);
     if (in_.entry == EntryKind::Helix) {
         const double rampTan = std::tan(std::clamp(in_.rampAngle, degToRad(0.1), degToRad(45.0)));
         b_.helix(c, radius, in_.z, kTwoPi * radius * rampTan, !in_.climb, ctx_.feeds.ramp);

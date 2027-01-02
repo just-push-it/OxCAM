@@ -100,4 +100,10 @@ CutterReplay replayCutter(const Toolpath& path, const geom2d::Aabb2& outline, do
                           double toolRadius, double step = 0.1,
                           double z = std::numeric_limits<double>::quiet_NaN(), double film = 0.2);
 
+/// The feed moves of `path` that cut deeper than `stepDown` [mm]: they meet stock that stands
+/// further than that above the tool's tip, by more than `film` at the tool's edge.
+std::vector<std::size_t> cutsDeeperThan(double stepDown, const Toolpath& path,
+                                        const geom2d::Aabb2& outline, double top, double toolRadius,
+                                        double film = 0.2);
+
 } // namespace ocam::toolpath

@@ -407,7 +407,8 @@ TEST_CASE("3D roughing: the load and the stock left in a gap (#653)",
     const std::vector<std::pair<double, double>> cuts{{6.0, 0.4}, {10.0, 0.4}, {10.0, 0.1}};
     for (const auto& [toolDiameter, stepoverRatio] : cuts) {
         DYNAMIC_SECTION(toolDiameter << " mm, " << stepoverRatio << " D wide") {
-            const Roughing r = rough(plateJob(toolDiameter), toolDiameter, stepoverRatio);
+            const Job job = plateJob(toolDiameter);
+            const Roughing r = rough(job, toolDiameter, stepoverRatio);
             const auto& [over, worst] = loadOf(r);
             std::printf("%4.1f mm, %.1f D: largest %.1f deg of %.1f, %.2f mm over by more than 1; "
                         "%zu rapids and %zu plunges in stock\n",
@@ -418,6 +419,9 @@ TEST_CASE("3D roughing: the load and the stock left in a gap (#653)",
             CHECK(over < 1.0);
             CHECK(r.replay.rapidsInStock.empty());
             CHECK(r.replay.plungesInStock.empty());
+            // (Past the films, as in rough().)
+            CHECK(toolpath::cutsDeeperThan(job.stepDown, r.tp, job.block, 0.0, r.radius, 0.35)
+                      .empty());
         }
     }
 }

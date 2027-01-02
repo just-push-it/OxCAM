@@ -37,6 +37,9 @@ the GitHub release takes its notes from it, so every release needs its section b
   that stand close together, where they often went round only one. Cuts like those take longer than they
   did. A gap hardly wider than the tool can keep a little more stock: there is no way to cut it within the
   limit
+- **3D roughing no longer plunges into a closed pocket** (#653). After a plunge into solid stock every cut
+  is over the Load limit, so with **Entry** at Plunge it marked the floor and left the pocket, or cut part
+  of it at full width at the fine steps. Now it leaves such a pocket alone. Helix and Ramp clear it
 
 ## 0.6.0
 

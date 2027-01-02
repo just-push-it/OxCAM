@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <vector>
 
 using namespace ocam;
 using namespace ocam::toolpath;
@@ -78,4 +79,24 @@ TEST_CASE("cutter replay: a lap round the entry's centre counts once the tool ha
         }
     }
     CHECK_THAT(largest, WithinAbs(expected, 1.0));
+}
+
+TEST_CASE("cutter replay: the cuts deeper than the step down", "[toolpath]") {
+    // Two slots across a block, 6 mm deep: one in two steps, one in a single cut.
+    Toolpath path;
+    path.start = Vec3(-30.0, -10.0, 5.0);
+    const auto cutSlot = [&](double y, double z) {
+        addMove(path, MoveKind::Rapid, FeedClass::Rapid, Vec3(-30.0, y, 5.0));
+        addMove(path, MoveKind::Rapid, FeedClass::Rapid, Vec3(-30.0, y, z));
+        addMove(path, MoveKind::Linear, FeedClass::Cut, Vec3(30.0, y, z));
+        addMove(path, MoveKind::Rapid, FeedClass::Rapid, Vec3(30.0, y, 5.0));
+        return path.moves.size() - 2;
+    };
+    cutSlot(-10.0, -3.0);
+    cutSlot(-10.0, -6.0);
+    const std::size_t deep = cutSlot(10.0, -6.0);
+
+    const geom2d::Aabb2 block{Vec2(-20.0, -20.0), Vec2(20.0, 20.0)};
+    CHECK(cutsDeeperThan(3.0, path, block, 0.0, 3.0) == std::vector<std::size_t>{deep});
+    CHECK(cutsDeeperThan(6.0, path, block, 0.0, 3.0).empty());
 }

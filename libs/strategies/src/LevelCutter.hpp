@@ -52,10 +52,10 @@ public:
     /// Takes the tool to `entry`, at depth where it may, else by a lift, and along its arc.
     /// Returns the way it faces at the cut's start.
     Vec2 enter(const Entry& entry);
-    /// Into a closed area, at its point furthest from the edge, by the operation's entry. `solid`,
-    /// where given: only where the entry goes into that all round. Returns where the cut goes on
-    /// from; none where nothing could go in or nothing can follow it.
-    std::optional<Pose> enterClosed(const geom2d::Regions* solid);
+    /// Into a closed area, at its point furthest from the edge, by the operation's helix or ramp.
+    /// `stock`, where given: only where at least a quarter of the circle round its lap lies in
+    /// that. Returns where the cut goes on from; none where nothing went in.
+    std::optional<Pose> enterClosed(const geom2d::Regions* stock);
     /// Along a trace (out of the stock already), and off the material at its end.
     void cutTrace(const Trace& trace);
     /// Along a stretch of a wall (out of the stock already) and, with `leave`, off it at its end.
@@ -65,7 +65,7 @@ public:
     bool atDepth() const;
     Vec2 position() const { return b_.position().head<2>(); }
     bool cutAnything() const { return cutAnything_; }
-    /// A closed area left uncut: neither a helix nor a ramp fits in it.
+    /// A closed area left uncut: neither a helix nor a ramp fits in it, or the entry is a plunge.
     const std::optional<Vec2>& noEntry() const { return noEntry_; }
     /// The ways the tool went at depth since the last call.
     std::vector<std::vector<Vec2>> takeWays() { return std::exchange(ways_, {}); }

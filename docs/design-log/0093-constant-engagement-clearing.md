@@ -34,8 +34,8 @@ No feed or speed is changed (ADR-0004): engagement is controlled by the path's s
 
 The entry into a closed area is the exception to 1: a helix or a ramp into solid stock cuts on
 all of the tool's front whatever its path (as in DL-0018 and DL-0031), at the ramp feed the user
-set for it and at the ramp angle's axial depth; the limit holds from its end. A plunge entry
-likewise, and nothing can follow it within the limit, so the area is then left and reported.
+set for it and at the ramp angle's axial depth; the limit holds from its end. After a plunge into
+solid stock no cut is within the limit, so none is made (Closed areas, below).
 
 ## What made the passes wavy (Issue 653)
 
@@ -251,8 +251,19 @@ cells its disk takes whole, so it errs toward too much.
 **Closed areas** (no tool centre clear of the material): a helix (or a ramp on a circle) at the
 point of the area furthest from its edge, of the helix radius (0.8 r by default) or the room
 there less a cell; the trace starts at the helix's end, along it, and spirals out. Where no helix
-of the smallest helix radius (0.3 r unless set) fits, the area is left and reported (as DL-0018). A
-plunge entry plunges, and nothing can follow within the limit (as DL-0018).
+of the smallest helix radius (0.3 r unless set) fits, the area is left, without a message (as
+DL-0018). So it is with Entry at Plunge, whatever the size of the tool: a plunge that no cut can
+follow would only mark the floor. It was made until 2027-01-01, when the maintainer had it left out.
+
+An area can also be closed though the tool gets down beside the material: in a hole or a slot cut
+before, hardly wider than the tool, it cannot turn tightly enough to keep within a light limit. It gets
+the same entry at the same point, but only where at least a quarter of the circle round the helix's lap
+lies in stock: slivers that no trace could start on, round an area clear in its middle, are not worth a
+helix. (At first the whole disk had to be stock. The drilled hole is in it, so the pocket was left whole,
+or the helix went in on a lower level only, where the tool just missed fitting beside the material, and
+that level was cut through what the ones above it had left: 9.7 mm deep at a step down of 5 mm. With half
+of the circle asked for, a slot or several holes beside the middle still kept the helix out of some: 35 to
+49 % of it was stock there.)
 
 **What other levels leave.** A level is told of the stock at its height that is not its own to cut:
 what a deeper level that runs later takes, and what an earlier one could not (the plug in a gap
@@ -421,8 +432,9 @@ it, on the straights and arcs as they are written. Every 0.1 mm of a feed move t
 tool's own edge is read, facing as the move does there, to a thirtieth of a degree; a film of
 0.02 mm or less beside the tool is not counted. It reads the whole toolpath but for the entry into
 solid stock (the helix or ramp, with the flat turn that ends it), and lists the rapids that go through
-stock and the plunges that end in it. (The tests' first replay read a ring 0.1 mm outside the tool on
-a 0.05 mm grid, facing along chords. It read a few degrees high, and was allowed 3°.)
+stock, the plunges that end in it and the cuts deeper than the step down. (The tests' first replay read a
+ring 0.1 mm outside the tool on a 0.05 mm grid, facing along chords. It read a few degrees high, and was
+allowed 3°.)
 
 - **`EngagementClearingTest.cpp`**, "constant-engagement clearing: never over the limit, nothing left
   within reach": ten shapes (an L-shaped boss, a round boss half a millimetre from the stock's
@@ -441,13 +453,17 @@ a 0.05 mm grid, facing along chords. It read a few degrees high, and was allowed
   The passes along its straight sides are laid against a straightedge (hollows under 0.01 mm), the
   passes round the tapered boss at the fine steps against a circle (within 0.015 mm), and no cut has a
   corner of over 2°, but for the 10 mm mill between the bosses, where it has next to no room. The same
-  part also checks the load, rapids and plunges over all its levels, with the stock a 10 mm mill
-  leaves in the gap. Today's 0.0033 mm, 0.0086 mm and no corners (6 mm) were 0.20 mm, 0.12 mm and
+  part also checks the load, rapids, plunges and depth of cut over all its levels, with the stock a 10 mm
+  mill leaves in the gap. Today's 0.0033 mm, 0.0086 mm and no corners (6 mm) were 0.20 mm, 0.12 mm and
   2,515 corners with the first tracing. A dome in fine steps of 0.5 mm, and one 4.9 mm from a post in
   steps of 1 mm, keep no stock taller than two steps and 0.6 mm on their sides (1.3 and 1.75 mm; 6 mm
   and more before levels handed up what they left). In a pocket with a rounded floor, cut with Smallest
   piece at 5 mm², the load keeps to the limit beside the wedges left in its corners, one of which was
   lost from the record (`dropSpecks`).
+- **`ClearingTest.cpp`**, "into a closed pocket by its entry, or by a hole drilled there": with Entry at
+  Plunge a closed pocket gets no move and no message. Down a 9 mm hole a 6 mm mill clears it whatever the
+  entry. In a 6.9 mm hole or a 6.6 mm slot, where no cut can start at a light load, the helix takes it
+  into the stock. With a 6.5 mm hole and two steps down, the first is cut before the second starts.
 - **`LevelTracingTest.cpp`**: the depth field, the arcs and the stock's load on cases worked out by
   hand. **`CutterReplayTest.cpp`**: the replay itself, on cuts of a known load.
 
@@ -517,8 +533,19 @@ Further, each with both tracings:
   fine steps round one of them only. Thirteen leave over 2 mm³ more, 43 of 1,469 mm³ at worst.
 - **Seven of those shapes with fifteen settings changed in turn** (420 jobs): time 99,189 to 83,547 s,
   lifts 14,338 to 8,449. Now 43 take over 5 % longer, 35 % at worst. Left 521,868 to 513,046 mm³,
-  not counting the four that plunge into a closed pocket, which is then left whole; 604 mm³ more at worst,
-  with Smallest piece at 5 mm² (the limitations have both).
+  not counting the four with Entry at Plunge in a closed pocket, which is left whole; 604 mm³ more at
+  worst, with Smallest piece at 5 mm² (the limitations have both).
+- **1,300 pockets drawn at random, with one to four holes and slots in each** hardly wider than the tool,
+  cut before the roughing (2.2 to 6 tool diameters wide, 6, 10 and 16 mm end mills, limits of a twentieth
+  to four tenths of the diameter): 1,290 are cleared to 90 % or more, six to 82 to 88 %, and four stop at
+  12 to 59 % (the limitations say why). The first tracing was given 124 of them. In 79 it clears less, in
+  28 the same and in one more (67 for 35 %); sixteen had no result when stopped after 90 or 150 s, where
+  this one takes seconds.
+- **Depth of cut**, read on a height map of the stock. At a step down of 5 mm one of 427 of those pockets is
+  cut deeper anywhere, on 6 mm², and two of 702 shapes, on 1.1 and 0.3 mm². With the first tracing it is 7
+  of the 120 pockets that had a result, on 1.7 mm² at most, and 5 of 234 shapes, on 626 mm² at worst
+  (Entry at Plunge, at the fine steps). The pocket with posts of the reference projects has 4.1 mm² of it;
+  with the first tracing it had 1.6 mm², without the wall pass.
 - **The reference projects** (tests/perf): time 523 to 483 s on the pocket with posts (451 to 412 s
   without the wall pass), 607 to 602 s on the filleted pocket and 747 to 738 s on the dome, with 56 to
   61 lifts, 53 to 56, 35 to 21 and 36 to 31. Their two rest roughings take 1 and 1.5 s longer (43 and
@@ -580,9 +607,15 @@ Six of the settings on the fourteen shapes above: 140.9 to 73.8 s.
   first tracing 86°), 92 mm of its 2,750 mm being more than 1° over. Rest roughing plans on the
   in-process stock the simulation keeps, the replay on what the roughing before it really left.
 - **Necks hardly wider than the mill** keep what cannot be cut within the limit, for a smaller tool.
-- **A plunge entry leaves a closed pocket whole**, without a message: nothing can follow the plunge within
-  the limit (above). The first tracing still went on at the fine and the flats' levels, by plunging
-  into the stock under them and cutting it at full width.
+- **With Entry at Plunge a closed pocket is left whole**, without a plunge or a message (Closed areas,
+  above). The first tracing still went on at the fine and the flats' levels, by plunging into the stock
+  under them and cutting it at full width.
+- **A level also cuts what the one above left over its own stock**, deeper than the step down then. At the
+  end of a gap that narrows to the tool's width, for one, a level can get a little further in than the one
+  above it. The depths of cut above come from this. The first tracing did the same.
+- **An open front is tried at one point only**, the first along it that the tool can reach. Where stock a
+  level above left stands over that point and there is no way to it at depth, the front is given up, though
+  it may be free further along. That stops the four pockets above, and the first tracing in the same way.
 - **Smallest piece is also the least a start must take**, so a large one under a light load limit can
   leave a whole plug: 5 mm² with a 6 mm mill at a tenth of its diameter left 604 and 326 mm³ more than
   the first tracing in two gaps, which that had driven through at full width.

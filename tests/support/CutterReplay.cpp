@@ -264,4 +264,30 @@ CutterReplay replayCutter(const Toolpath& path, const geom2d::Aabb2& outline, do
     return out;
 }
 
+std::vector<std::size_t> cutsDeeperThan(double stepDown, const Toolpath& path,
+                                        const geom2d::Aabb2& outline, double top, double toolRadius,
+                                        double film) {
+    CutStock stock(outline, top, toolRadius);
+    std::vector<std::size_t> out;
+    Vec3 at = path.start;
+    for (std::size_t i = 0; i < path.moves.size(); ++i) {
+        const Move& move = path.moves[i];
+        const Vec3 start = std::exchange(at, move.end);
+        if (move.kind == MoveKind::Rapid) {
+            continue;
+        }
+        const int parts = std::max(1, static_cast<int>(std::ceil(lengthAcross(start, move) / 0.5)));
+        for (int k = 1; k <= parts; ++k) {
+            const double u = static_cast<double>(k) / parts;
+            const Vec3 c = partialMove(start, Vec3::UnitZ(), move, u)->end;
+            if (stock.meets(c + stepDown * Vec3::UnitZ(), film)) {
+                out.push_back(i);
+                break;
+            }
+        }
+        stock.cut(start, move);
+    }
+    return out;
+}
+
 } // namespace ocam::toolpath

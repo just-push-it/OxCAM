@@ -1616,7 +1616,7 @@ toolpath::Toolpath zLevelRough(const geom3d::Mesh& part, const Regions& stockOut
     const double retract = std::max(ctx.heights.retract, topZ + ctx.heights.feedClearance);
     std::size_t linksChecked = 0; // refuseZeroLinkFeed
     bool cutAnything = false;
-    std::vector<Vec2> noEntry; // closed areas neither a helix nor a ramp fits in
+    std::vector<Vec2> noEntry; // closed areas left: no helix or ramp fits, or Entry is Plunge
     // The levels are planned before any is cut. Without in-process material, material is cut
     // at the deepest level the step down allows: a level's own material is what the tool can
     // reach there but not at the deepest level within a step down of the top of its column
