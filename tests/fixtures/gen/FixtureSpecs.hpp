@@ -142,6 +142,7 @@ inline constexpr double kStepX = 25, kStepY = 20; // the step's walls
 inline constexpr double kBossA[2] = {35, 40}, kBossB[2] = {85, 40}, kBossRadius = 15;
 inline constexpr double kRoomX1 = 52, kRoomX2 = 68; // the rooms' walls at the passage
 inline constexpr double kNarrow = 9;
+inline constexpr double kFeetBossRadius = 18, kFeetBoreRadius = 10, kFootRadius = 2; // at kIsland
 } // namespace contour_walls
 
 /// stepped_pockets.step: a block with pockets of several depths for one 2D pocket (#510), every

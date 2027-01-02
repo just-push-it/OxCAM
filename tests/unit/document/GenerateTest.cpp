@@ -1559,8 +1559,8 @@ TEST_CASE("a contour of outlines at two heights warns once of its leads (DL-0142
           "[document][generate]") {
     using namespace fixtures::block_pocket;
     Fixture f("block_pocket.step", tooling::makeFlatEndMill(1, 6.0, 35.0, 50.0));
-    // Inside the pocket's outline and inside the block's, both cut at the block's bottom: the part
-    // is solid there, so no lead has room in either (DL-0151).
+    // Inside the pocket's outline and inside the block's, both cut at the block's bottom, where the
+    // part is solid: only a lead in the pocket's own floor may have room (DL-0151, DL-0153).
     const cad::Model& model = *f.doc.model(f.modelId);
     std::vector<ShapeRef> geometry{f.faceAtHeight(kHeight - kPocketDepth)};
     for (int i = 1; i <= cad::subShapeCount(model, cad::SubShapeType::Edge); ++i) {
@@ -1574,17 +1574,21 @@ TEST_CASE("a contour of outlines at two heights warns once of its leads (DL-0142
     }
     REQUIRE(geometry.size() == 5);
     const auto warnings = [&](double radius) {
-        return f
-            .generate(f.addOperation("contour2d", geometry,
-                                     Json{{"lead_radius", radius},
-                                          {"vertical_lead_in", 0.0},
-                                          {"vertical_lead_out", 0.0}},
-                                     testing::stepDown(40.0)))
-            .warnings;
+        const Uuid id = f.addOperation(
+            "contour2d", geometry,
+            Json{{"lead_radius", radius}, {"vertical_lead_in", 0.0}, {"vertical_lead_out", 0.0}},
+            testing::stepDown(40.0));
+        ::ocam::test::edit(f.doc).modify("bottom", [&](Project& p) {
+            p.findOperation(id)->heights.bottom = {HeightRef::PartBottom};
+        });
+        return f.generate(id).warnings;
     };
     for (const double radius : {3.0, 60.0}) {
-        CHECK(warnings(radius) ==
-              std::vector<std::string>{"lead-in/out removed where it would gouge the part"});
+        // Each outline warns for itself: a text both have is said once.
+        const std::vector<std::string> said = warnings(radius);
+        CHECK(std::count(said.begin(), said.end(),
+                         "lead-in/out removed where it would gouge the part") == 1);
+        CHECK(std::set<std::string>(said.begin(), said.end()).size() == said.size());
     }
 }
 

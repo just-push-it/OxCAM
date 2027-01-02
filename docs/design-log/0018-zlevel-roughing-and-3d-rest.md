@@ -554,8 +554,9 @@ Clipper2 tells the inside from the outside by the direction an outline runs in, 
 direction of the topmost outline for the whole set. Rounding to 1e-6 mm can turn a sliver's outline
 round. With such a sliver on top everything was read inside out, and shrunk by 0.02 mm it all
 vanished: on the pocket part of #371 a patch of 94 mm² that a deeper level had not been able to get
-into, so that links at depth no longer kept off it. Which sliver is on top depends on how the part
-lies on the table.
+into, so that links at depth no longer kept off it. On a cavity turned 116.1° on the table, one link
+then went 2.5 mm at full depth through 50 mm³ of such a patch. Which sliver is on top depends on how
+the part lies.
 
 `geom2d::offset` now puts a 1 mm square of its own on top, out of reach of the rest, and leaves what
 becomes of it out of the result. An outline over 1e-6 mm² is given the direction of what it is in

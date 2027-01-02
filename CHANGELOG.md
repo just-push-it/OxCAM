@@ -23,9 +23,16 @@ the GitHub release takes its notes from it, so every release needs its section b
 - **Beside a square tab the tool goes down at the plunge feed** (#656). It went down at the cut feed
 - **A 2D contour cuts straight walls exactly straight** (#656). They ran up to 0.005 mm off toward the next
   corner, and the vertical lead arcs beside them came out as about 20 short lines. They are now one G2 or G3
+- **A 2D contour with Bottom on Selected geometry cuts each wall, edge or floor to its own bottom** (#661),
+  and the offset moves them all by the same amount, as in a 2D pocket. It cut everything to the deepest one,
+  into the shallower floors. Any other Bottom is still one depth for everything
+- **2D contour outlines inside one another are each cut on their own side** (#661). A bore picked with the
+  pocket around it was cut as a boss, and a boss picked with the part's outside was skipped
+- **Pocket walls with a radius at the foot are cut from inside** (#661). A 2D contour cut a trench round the
+  outside of the pocket
 - **3D roughing no longer forgets stock that a deeper level left standing** (#653). On some parts, depending on
   how they lie on the table, a rounding error made it lose a patch the tool could not get into deeper down, a
-  web beside a boss for example. It could then move over that patch at depth, or start its passes in other
+  web beside a boss for example. It could then move through that patch at depth, or start its passes in other
   places. Now it keeps off it and lifts where it has to. Most toolpaths stay as they are
 
 ### Fixes

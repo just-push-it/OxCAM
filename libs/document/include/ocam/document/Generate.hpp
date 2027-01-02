@@ -375,6 +375,9 @@ HeightsArea heightsArea(const Document& doc, const Setup& setup, const Operation
 // 107: 2D contours keep their leads off the whole part and start where they fit, cut the walls that
 // rise from a picked floor, start In control with a lead line, go down beside a square tab at the
 // plunge feed and cut straight walls exactly straight (#656, DL-0151)
+// 109: a 2D contour cuts each outline to its own bottom with Bottom on the selected geometry, cuts
+// outlines inside one another each on its own side, and pocket walls with a radius at the foot from
+// inside (#661, DL-0153)
 // 110: 3D roughing no longer loses track of stock left standing when rounding reversed the
 // outline of a hairline sliver (#653, DL-0018)
 inline constexpr int kToolpathRevision = 110;
@@ -510,7 +513,8 @@ OpenContourJoin joinOpenContour(const Document& doc, const Setup& setup,
                                 const std::vector<ShapeRef>& excluded, double tolerance);
 /// The side an open contour of these edges opens to, where the part is not (as automaticSide,
 /// at the middle of its longest segment): Left or Right, looking along ContourChain::path. Left
-/// when that cannot be told; automaticSide of the first edge when they close a loop.
+/// when that cannot be told. When they close a loop: automaticSide of the first edge, else the side
+/// the loop opens to (the foot of a wall with a radius below it).
 GeometrySide automaticContourSide(const Document& doc, const Setup& setup,
                                   const std::vector<ShapeRef>& item);
 
